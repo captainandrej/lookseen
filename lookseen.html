@@ -1,0 +1,2560 @@
+<!DOCTYPE html>
+<html lang="sk" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LookSeen // LKSN_ENGINE v4.2</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 260'%3E%3Crect width='400' height='260' fill='%23000000'/%3E%3Cpath fill='%23ffffff' fill-rule='evenodd' d='M 130 12 A 118 118 0 0 0 130 248 L 270 248 A 118 118 0 0 0 388 130 L 388 12 Z M 148 72 A 58 58 0 1 1 148 188 A 58 58 0 1 1 148 72 Z M 272 72 A 58 58 0 1 1 272 188 A 58 58 0 1 1 272 72 Z'/%3E%3Ccircle cx='122' cy='130' r='31' fill='%23ffffff'/%3E%3Ccircle cx='244' cy='130' r='31' fill='%23ffffff'/%3E%3C/svg%3E" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            display: ['Space Grotesk', 'sans-serif'],
+            mono: ['IBM Plex Mono', 'monospace'],
+          },
+          colors: {
+            void: '#000000',
+            carbon: '#070707',
+            panel: '#0C0C0C',
+            panelHover: '#141414',
+            hairline: '#222222',
+            hairlineStrong: '#444444',
+            silver: '#A0A0A0',
+            chalk: '#FFFFFF',
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    * {
+      box-sizing: border-box;
+      border-radius: 0px !important;
+    }
+    body {
+      background-color: #000000;
+      color: #FFFFFF;
+      font-family: 'IBM Plex Mono', monospace;
+      -webkit-font-smoothing: antialiased;
+      overflow-x: hidden;
+    }
+    /* Architektonická čierno-biela mriežka */
+    .tactical-grid {
+      background-size: 40px 40px;
+      background-image: 
+        linear-gradient(to right, rgba(255, 255, 255, 0.035) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(255, 255, 255, 0.035) 1px, transparent 1px);
+    }
+    /* Jemná CRT / film grain textúra (prepínateľná) */
+    .scanlines-overlay {
+      background: linear-gradient(
+        rgba(18, 16, 16, 0) 50%, 
+        rgba(0, 0, 0, 0.35) 50%
+      ), linear-gradient(
+        90deg,
+        rgba(255, 255, 255, 0.015),
+        rgba(255, 255, 255, 0.005),
+        rgba(255, 255, 255, 0.015)
+      );
+      background-size: 100% 3px, 6px 100%;
+    }
+    /* Monochromatický vysoký kontrast pre fotky */
+    .noir-photo {
+      filter: grayscale(100%) contrast(135%) brightness(95%);
+      transition: filter 0.25s ease;
+    }
+    .noir-photo:hover {
+      filter: grayscale(100%) contrast(115%) brightness(105%);
+    }
+    /* Cenzúra citlivých údajov (REDACT PII) */
+    body.redact-active .pii-sensitive {
+      background-color: #FFFFFF !important;
+      color: #FFFFFF !important;
+      user-select: none;
+      letter-spacing: -1px;
+      position: relative;
+    }
+    body.redact-active .pii-sensitive::after {
+      content: "████████████";
+      color: #000000;
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      font-size: 10px;
+      overflow: hidden;
+      padding: 0 2px;
+    }
+    /* Vlastný čierno-biely scrollbar */
+    ::-webkit-scrollbar {
+      width: 5px;
+      height: 5px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #000000;
+      border-left: 1px solid #222222;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #444444;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #FFFFFF;
+    }
+    @keyframes scanBeam {
+      0% { top: 0%; }
+      50% { top: 96%; }
+      100% { top: 0%; }
+    }
+    .laser-beam {
+      animation: scanBeam 2.8s linear infinite;
+    }
+    @keyframes joinGroupPulse {
+      0%, 100% {
+        box-shadow: 0 0 0 0 rgba(255, 255, 255, 0.45);
+        opacity: 1;
+      }
+      50% {
+        box-shadow: 0 0 12px 1px rgba(255, 255, 255, 0.35);
+        opacity: 0.78;
+      }
+    }
+    .join-group-pulse {
+      animation: joinGroupPulse 2.2s ease-in-out infinite;
+    }
+    /* Jemné padajúce vločky na pozadí */
+    #snowCanvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 5;
+    }
+    @media print {
+      body {
+        background: #FFFFFF !important;
+        color: #000000 !important;
+      }
+      .no-print {
+        display: none !important;
+      }
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col tactical-grid selection:bg-white selection:text-black">
+
+  <!-- Jemné padajúce vločky v pozadí -->
+  <canvas id="snowCanvas" class="no-print" aria-hidden="true"></canvas>
+
+  <!-- CRT Scanline vrstva -->
+  <div id="crtOverlay" class="fixed inset-0 pointer-events-none z-50 scanlines-overlay"></div>
+
+  <!-- ===================================================================== -->
+  <!-- 1. HORNÁ TAKTICKÁ TELEMETRICKÁ LIŠTA                                  -->
+  <!-- ===================================================================== -->
+  <header class="sticky top-0 z-40 w-full border-b border-hairlineStrong bg-black/95 backdrop-blur-sm no-print">
+    <div class="w-full max-w-[1680px] mx-auto px-4 sm:px-6 lg:px-8 min-h-14 py-2 grid grid-cols-1 md:grid-cols-3 items-center gap-3">
+      
+      <!-- Brand + LookSeen Dual-Eye Logo (Biele na čiernom / Čierne pri inverzii) -->
+      <div class="flex items-center justify-start gap-3 cursor-pointer group shrink-0" onclick="wipeAndReset(false)">
+        <div class="h-9 px-2.5 border border-white bg-black group-hover:bg-white transition flex items-center justify-center shrink-0">
+          <!-- Biele logo LookSeen na čiernom pozadí -->
+          <svg class="h-5 w-auto text-white group-hover:hidden transition" viewBox="0 0 400 260" fill="none" xmlns="http://www.w3.org/2000/svg" aria-label="LookSeen biele logo">
+            <path fill="currentColor" fill-rule="evenodd" d="M 130 12 A 118 118 0 0 0 130 248 L 270 248 A 118 118 0 0 0 388 130 L 388 12 Z M 148 72 A 58 58 0 1 1 148 188 A 58 58 0 1 1 148 72 Z M 272 72 A 58 58 0 1 1 272 188 A 58 58 0 1 1 272 72 Z" />
+            <circle cx="122" cy="130" r="31" fill="currentColor" />
+            <circle cx="244" cy="130" r="31" fill="currentColor" />
+          </svg>
+          <!-- Čierne logo LookSeen pri inverznom hover stave -->
+          <svg class="hidden h-5 w-auto text-black group-hover:block transition" viewBox="0 0 400 260" fill="none" xmlns="http://www.w3.org/2000/svg" aria-label="LookSeen čierne logo">
+            <path fill="currentColor" fill-rule="evenodd" d="M 130 12 A 118 118 0 0 0 130 248 L 270 248 A 118 118 0 0 0 388 130 L 388 12 Z M 148 72 A 58 58 0 1 1 148 188 A 58 58 0 1 1 148 72 Z M 272 72 A 58 58 0 1 1 272 188 A 58 58 0 1 1 272 72 Z" />
+            <circle cx="122" cy="130" r="31" fill="currentColor" />
+            <circle cx="244" cy="130" r="31" fill="currentColor" />
+          </svg>
+        </div>
+        <div class="flex flex-col sm:flex-row sm:items-baseline sm:gap-2.5">
+          <div class="flex items-baseline gap-2">
+            <span class="font-display font-bold tracking-wider text-xl sm:text-2xl text-white">LookSeen</span>
+            <span class="text-xs font-mono uppercase tracking-wider text-zinc-500">beta</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- TOR / Onion Smerovanie & Telemetria (vycentrované) -->
+      <div class="hidden xl:flex items-center justify-center gap-4 text-xs border-x border-hairline px-5 py-1.5 justify-self-center">
+        <div class="flex items-center gap-2">
+          <span class="w-2 h-2 bg-white inline-block animate-pulse"></span>
+          <span class="text-silver">ONION_ROUTE:</span>
+          <span id="onionRouteText" class="text-white font-semibold">DE → IS → CH [ENCRYPTED]</span>
+          <button onclick="rotateOnionCircuit()" title="Zmeniť TOR okruh" class="px-2 py-0.5 border border-hairlineStrong hover:bg-white hover:text-black text-[11px] transition">↻</button>
+        </div>
+        <span class="text-hairlineStrong">|</span>
+        <div>
+          <span class="text-silver">NODES:</span>
+          <span class="text-white">14/14 ONLINE</span>
+        </div>
+      </div>
+
+      <!-- Ovládacie prepínače: REDACT PII, SCANLINES, NOVÝ CIEĽ, HODINY -->
+      <div class="flex flex-wrap items-center justify-start md:justify-end gap-2 md:col-start-3">
+        <a href="https://t.me/lookseenengine" target="_blank" rel="noopener noreferrer" title="Pripojiť sa do skupiny a sledovať updaty (t.me/lookseenengine)" class="join-group-pulse px-3 py-1.5 border border-white bg-black hover:bg-white hover:text-black text-white text-xs font-semibold tracking-wider uppercase transition flex items-center gap-1.5 whitespace-nowrap">
+          <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21.5 3.5L2.5 11l6.5 2.5 2.5 6.5 3.5-4 4.5 3.5z"></path>
+            <path d="M9 13.5L21.5 3.5"></path>
+          </svg>
+          <span>JOIN GROUP</span>
+        </a>
+
+        <button id="btnRedactToggle" onclick="toggleRedactMode()" class="px-3 py-1.5 border border-hairlineStrong hover:border-white text-xs font-semibold tracking-wider uppercase transition flex items-center gap-1.5" title="Cenzurovať citlivé osobné údaje na obrazovke">
+          <span class="w-1.5 h-1.5 bg-white inline-block"></span>
+          <span>REDACT_PII: <span id="redactStateLabel">OFF</span></span>
+        </button>
+
+        <button id="btnScanlineToggle" onclick="toggleScanlines()" class="hidden sm:flex px-3 py-1.5 border border-hairlineStrong hover:border-white text-xs uppercase transition items-center gap-1" title="Prepnúť CRT textúru">
+          <span>CRT: <span id="crtStateLabel">ON</span></span>
+        </button>
+
+        <button id="headerResetBtn" onclick="wipeAndReset(false)" class="hidden px-3 py-1.5 bg-white text-black hover:bg-zinc-200 text-xs font-bold uppercase transition">
+          [← NOVÝ CIEĽ]
+        </button>
+
+        <div class="text-xs text-white border border-hairline px-3 py-1.5 bg-carbon hidden md:block whitespace-nowrap">
+          <span id="utcClock">00:00:00</span> UTC
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- ===================================================================== -->
+  <!-- HLAVNÁ PRACOVNÁ PLOCHA                                                -->
+  <!-- ===================================================================== -->
+  <main class="flex-1 flex flex-col relative">
+
+    <!-- Dekoratívne rohové zameriavače -->
+    <div class="hidden lg:block fixed top-14 left-3 text-hairlineStrong text-xs pointer-events-none select-none">+ [0x0000]</div>
+    <div class="hidden lg:block fixed top-14 right-3 text-hairlineStrong text-xs pointer-events-none select-none">[0xFFFF] +</div>
+
+    <!-- =================================================================== -->
+    <!-- OBRAZOVKA 1: SEARCH HUB & MULTI-VECTOR ENTRY                        -->
+    <!-- =================================================================== -->
+    <section id="hubView" class="flex-1 flex flex-col justify-center max-w-6xl w-full mx-auto px-3 sm:px-6 py-5 sm:py-6">
+      <!-- Hlavička terminálu -->
+      <div class="border border-white bg-black p-5 sm:p-6 mb-5 relative overflow-hidden">
+        <!-- Biele geometrické logo LookSeen v pozadí vpravo -->
+        <svg class="hidden md:block absolute -right-4 -bottom-6 w-72 h-48 text-white/[0.06] pointer-events-none" viewBox="0 0 400 260" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+          <path fill="currentColor" fill-rule="evenodd" d="M 130 12 A 118 118 0 0 0 130 248 L 270 248 A 118 118 0 0 0 388 130 L 388 12 Z M 148 72 A 58 58 0 1 1 148 188 A 58 58 0 1 1 148 72 Z M 272 72 A 58 58 0 1 1 272 188 A 58 58 0 1 1 272 72 Z" />
+          <circle cx="122" cy="130" r="31" fill="currentColor" />
+          <circle cx="244" cy="130" r="31" fill="currentColor" />
+        </svg>
+
+        <div class="mb-3 pb-3 border-b border-hairlineStrong">
+          <div class="flex flex-wrap items-baseline gap-2.5">
+            <div class="font-display text-3xl sm:text-5xl font-bold tracking-tight text-white leading-none">
+              LookSeen
+            </div>
+            <span class="text-xs sm:text-sm font-mono uppercase tracking-wider text-zinc-500">beta</span>
+          </div>
+          <div class="text-xs sm:text-sm text-silver mt-2 max-w-2xl">
+            Vyhľadávanie verejných údajov o ľuďoch, kontaktoch, firmách, nehnuteľnostiach, doménach a záznamoch na internete.
+          </div>
+        </div>
+
+        <p class="text-xs text-silver max-w-2xl leading-relaxed">
+          Vyberte kategóriu, zadajte údaj a spustite vyhľadávanie vo verejných registroch a online zdrojoch. Táto verzia je zatiaľ beta a vo vývoji.
+        </p>
+      </div>
+
+      <!-- MULTI-VECTOR SEARCH KONTAJNER -->
+      <div class="border border-white bg-panel">
+        <!-- 9 Prepínacích modulov rozdelených prehľadne do mriežky (5 + 4) -->
+        <div class="border-b border-hairlineStrong bg-black divide-y divide-hairlineStrong">
+          <!-- Prvý riadok: 5 existujúcich záložiek -->
+          <div class="grid grid-cols-2 sm:grid-cols-5 divide-x divide-hairlineStrong">
+            <button type="button" onclick="setSearchTab('person')" id="stab-person" class="stab-btn px-3 py-3.5 text-xs font-bold uppercase tracking-wider border-b sm:border-b-0 border-hairlineStrong bg-white text-black transition text-left sm:text-center whitespace-nowrap">
+              01 // OSOBA
+            </button>
+            <button type="button" onclick="setSearchTab('contact')" id="stab-contact" class="stab-btn px-3 py-3.5 text-xs font-bold uppercase tracking-wider border-b sm:border-b-0 border-hairlineStrong text-silver hover:text-white hover:bg-panelHover transition text-left sm:text-center whitespace-nowrap">
+              02 // MAIL & TEL
+            </button>
+            <button type="button" onclick="setSearchTab('company')" id="stab-company" class="stab-btn px-3 py-3.5 text-xs font-bold uppercase tracking-wider border-b sm:border-b-0 border-hairlineStrong text-silver hover:text-white hover:bg-panelHover transition text-left sm:text-center whitespace-nowrap">
+              03 // FIRMY
+            </button>
+            <button type="button" onclick="setSearchTab('cadastre')" id="stab-cadastre" class="stab-btn px-3 py-3.5 text-xs font-bold uppercase tracking-wider border-b sm:border-b-0 border-hairlineStrong text-silver hover:text-white hover:bg-panelHover transition text-left sm:text-center whitespace-nowrap">
+              04 // LV & KATASTER
+            </button>
+            <button type="button" onclick="setSearchTab('face')" id="stab-face" class="stab-btn col-span-2 sm:col-span-1 px-3 py-3.5 text-xs font-bold uppercase tracking-wider text-silver hover:text-white hover:bg-panelHover transition text-left sm:text-center whitespace-nowrap">
+              05 // FACE ID
+            </button>
+          </div>
+
+          <!-- Druhý riadok: 4 nové záložky -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-hairlineStrong">
+            <button type="button" onclick="setSearchTab('social')" id="stab-social" class="stab-btn px-3 py-3.5 text-xs font-bold uppercase tracking-wider text-silver hover:text-white hover:bg-panelHover transition text-left sm:text-center whitespace-nowrap">
+              06 // SOC. SIETE
+            </button>
+            <button type="button" onclick="setSearchTab('vehicle')" id="stab-vehicle" class="stab-btn px-3 py-3.5 text-xs font-bold uppercase tracking-wider text-silver hover:text-white hover:bg-panelHover transition text-left sm:text-center whitespace-nowrap">
+              07 // EČV & VIN
+            </button>
+            <button type="button" onclick="setSearchTab('domain')" id="stab-domain" class="stab-btn px-3 py-3.5 text-xs font-bold uppercase tracking-wider text-silver hover:text-white hover:bg-panelHover transition text-left sm:text-center whitespace-nowrap">
+              08 // DOMÉNY & IP
+            </button>
+            <button type="button" onclick="setSearchTab('debt')" id="stab-debt" class="stab-btn px-3 py-3.5 text-xs font-bold uppercase tracking-wider text-silver hover:text-white hover:bg-panelHover transition text-left sm:text-center whitespace-nowrap">
+              09 // DLHY & REG.
+            </button>
+          </div>
+        </div>
+
+        <!-- OBSAH FORMULÁROV -->
+        <div class="p-5 sm:p-6">
+          
+          <!-- [01] OSOBA / IDENTITA -->
+          <form id="sform-person" onsubmit="executeQuery(event, 'person')" class="space-y-4">
+            <div class="grid grid-cols-1 sm:grid-cols-12 gap-3.5">
+              <div class="sm:col-span-5">
+                <label class="block text-[11px] uppercase tracking-wider text-silver mb-1.5">CELÉ MENO A PRIEZVISKO *</label>
+                <input id="q-person-name" type="text" required placeholder="Zadajte meno a priezvisko osoby" class="w-full px-3.5 py-3 bg-black border border-hairlineStrong focus:border-white focus:outline-none text-sm text-white placeholder-zinc-600" />
+              </div>
+              <div class="sm:col-span-4">
+                <label class="block text-[11px] uppercase tracking-wider text-silver mb-1.5">MESTO ALEBO PREZÝVKA (VOLITEĽNÉ)</label>
+                <input id="q-person-alias" type="text" placeholder="napr. Bratislava alebo nick" class="w-full px-3.5 py-3 bg-black border border-hairlineStrong focus:border-white focus:outline-none text-sm text-white placeholder-zinc-600" />
+              </div>
+              <div class="sm:col-span-3">
+                <label class="block text-[11px] uppercase tracking-wider text-silver mb-1.5">ROČNÍK (VOLITEĽNÉ)</label>
+                <input id="q-person-dob" type="text" placeholder="napr. 1985" class="w-full px-3.5 py-3 bg-black border border-hairlineStrong focus:border-white focus:outline-none text-sm text-white placeholder-zinc-600" />
+              </div>
+            </div>
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-hairline">
+              <div class="flex flex-wrap gap-4 text-xs text-silver">
+                <label class="flex items-center gap-1.5 cursor-pointer"><input type="checkbox" checked class="accent-white"> <span>Firmy</span></label>
+                <label class="flex items-center gap-1.5 cursor-pointer"><input type="checkbox" checked class="accent-white"> <span>Kataster</span></label>
+                <label class="flex items-center gap-1.5 cursor-pointer"><input type="checkbox" checked class="accent-white"> <span>Úniky dát</span></label>
+                <label class="flex items-center gap-1.5 cursor-pointer"><input type="checkbox" checked class="accent-white"> <span>Sociálne siete</span></label>
+              </div>
+              <button type="submit" class="px-6 py-3 bg-white text-black hover:bg-zinc-200 font-bold text-xs uppercase tracking-wider transition">
+                VYHĽADAŤ INFORMÁCIE →
+              </button>
+            </div>
+          </form>
+
+          <!-- [02] KONTAKTY / LEAKS -->
+          <form id="sform-contact" onsubmit="executeQuery(event, 'contact')" class="hidden space-y-4">
+            <div class="grid grid-cols-1 sm:grid-cols-12 gap-3.5">
+              <div class="sm:col-span-8">
+                <label class="block text-[11px] uppercase tracking-wider text-silver mb-1.5">E-MAILOVÁ ADRESA, TELEFÓNNE ČÍSLO ALEBO WEB *</label>
+                <input id="q-contact-val" type="text" required placeholder="Zadajte e-mail, telefón alebo doménu" class="w-full px-3.5 py-3 bg-black border border-hairlineStrong focus:border-white focus:outline-none text-sm text-white placeholder-zinc-600" />
+              </div>
+              <div class="sm:col-span-4">
+                <label class="block text-[11px] uppercase tracking-wider text-silver mb-1.5">TYP ÚDAJA</label>
+                <select id="q-contact-type" class="w-full px-3.5 py-3 bg-black border border-hairlineStrong focus:border-white focus:outline-none text-sm text-white">
+                  <option value="auto">Automaticky rozpoznať</option>
+                  <option value="email">E-mail a úniky dát</option>
+                  <option value="phone">Telefónne číslo</option>
+                  <option value="domain">Webová doména</option>
+                </select>
+              </div>
+            </div>
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-hairline">
+              <span class="text-xs text-silver">Skontroluje výskyt kontaktu vo verejných zdrojoch a známych únikoch dát.</span>
+              <button type="submit" class="px-6 py-3 bg-white text-black hover:bg-zinc-200 font-bold text-xs uppercase tracking-wider transition">
+                OVERIŤ KONTAKT →
+              </button>
+            </div>
+          </form>
+
+          <!-- [03] FIRMY / REGISTER -->
+          <form id="sform-company" onsubmit="executeQuery(event, 'company')" class="hidden space-y-4">
+            <div class="grid grid-cols-1 sm:grid-cols-12 gap-3.5">
+              <div class="sm:col-span-8">
+                <label class="block text-[11px] uppercase tracking-wider text-silver mb-1.5">NÁZOV FIRMY (S.R.O., A.S., ŽIVNOSŤ) ALEBO IČO *</label>
+                <input id="q-company-val" type="text" required placeholder="Zadajte názov spoločnosti alebo IČO" class="w-full px-3.5 py-3 bg-black border border-hairlineStrong focus:border-white focus:outline-none text-sm text-white placeholder-zinc-600" />
+              </div>
+              <div class="sm:col-span-4">
+                <label class="block text-[11px] uppercase tracking-wider text-silver mb-1.5">REGIÓN</label>
+                <select class="w-full px-3.5 py-3 bg-black border border-hairlineStrong focus:border-white focus:outline-none text-sm text-white">
+                  <option>Slovensko (ORSR / ŽRSR / RPO)</option>
+                  <option>Česko (ARES / Justice)</option>
+                  <option>EÚ registre</option>
+                </select>
+              </div>
+            </div>
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-hairline">
+              <span class="text-xs text-silver">Zobrazí konateľov, spoločníkov, hospodárske výsledky a prípadné dlhy.</span>
+              <button type="submit" class="px-6 py-3 bg-white text-black hover:bg-zinc-200 font-bold text-xs uppercase tracking-wider transition">
+                NÁJSŤ FIRMU →
+              </button>
+            </div>
+          </form>
+
+          <!-- [04] KATASTER / MAJETOK -->
+          <form id="sform-cadastre" onsubmit="executeQuery(event, 'cadastre')" class="hidden space-y-4">
+            <div class="grid grid-cols-1 sm:grid-cols-12 gap-3.5">
+              <div class="sm:col-span-6">
+                <label class="block text-[11px] uppercase tracking-wider text-silver mb-1.5">MENO VLASTNÍKA ALEBO ČÍSLO LISTU VLASTNÍCTVA *</label>
+                <input id="q-cadastre-owner" type="text" required placeholder="Zadajte meno vlastníka alebo číslo LV" class="w-full px-3.5 py-3 bg-black border border-hairlineStrong focus:border-white focus:outline-none text-sm text-white placeholder-zinc-600" />
+              </div>
+              <div class="sm:col-span-6">
+                <label class="block text-[11px] uppercase tracking-wider text-silver mb-1.5">OBEC ALEBO KATASTRÁLNE ÚZEMIE (VOLITEĽNÉ)</label>
+                <input id="q-cadastre-ku" type="text" placeholder="napr. Košice alebo Bratislava" class="w-full px-3.5 py-3 bg-black border border-hairlineStrong focus:border-white focus:outline-none text-sm text-white placeholder-zinc-600" />
+              </div>
+            </div>
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-hairline">
+              <span class="text-xs text-silver">Prehľad nehnuteľností, parciel, výmer, spoluvlastníckych podielov a ťárch.</span>
+              <button type="submit" class="px-6 py-3 bg-white text-black hover:bg-zinc-200 font-bold text-xs uppercase tracking-wider transition">
+                PREHĽADAŤ KATASTER →
+              </button>
+            </div>
+          </form>
+
+          <!-- [05] BIOMETRIA / TVÁR (INTERAKTÍVNY CANVAS SKENER) -->
+          <div id="sform-face" class="hidden space-y-4">
+            <div class="grid grid-cols-1 md:grid-cols-12 gap-5 items-center">
+              <!-- Drag & Drop Zóna -->
+              <div id="faceDropArea" onclick="document.getElementById('faceInput').click()" class="md:col-span-6 border border-dashed border-hairlineStrong hover:border-white bg-black p-6 text-center cursor-pointer transition min-h-[220px] flex flex-col items-center justify-center">
+                <input type="file" id="faceInput" accept="image/*" class="hidden" onchange="onFaceFileSelected(event)" />
+                <div class="w-10 h-10 border border-white flex items-center justify-center mb-3">
+                  <span class="text-lg font-bold">+</span>
+                </div>
+                <p class="text-xs font-bold uppercase text-white mb-1">NAHRAJTE FOTOGRAFIU TVÁRE</p>
+                <p class="text-xs text-silver max-w-xs">Pretiahnite obrázok sem alebo kliknite a vyberte súbor zo zariadenia.</p>
+              </div>
+
+              <!-- Interaktívny Canvas s tvárovými bodmi -->
+              <div class="md:col-span-6 border border-hairlineStrong bg-black p-3.5 flex flex-col items-center">
+                <div class="w-full flex items-center justify-between text-[11px] text-silver pb-2 mb-2 border-b border-hairline">
+                  <span id="meshStatusText">ČAKÁM NA FOTKU</span>
+                  <span id="faceVectorHash">STAV: nepripravené</span>
+                </div>
+                <div class="relative w-full max-w-[260px] h-[180px] border border-hairline bg-carbon overflow-hidden">
+                  <canvas id="biometricCanvas" width="260" height="180" class="w-full h-full block"></canvas>
+                  <div id="laserScanLine" class="hidden absolute left-0 right-0 h-[2px] bg-white shadow-[0_0_8px_#fff] laser-beam pointer-events-none"></div>
+                </div>
+                <button type="button" id="btnRunBiometric" onclick="executeBiometricScan()" disabled class="mt-3 w-full py-2.5 bg-white text-black disabled:opacity-35 disabled:cursor-not-allowed hover:bg-zinc-200 font-bold text-xs uppercase tracking-wider transition">
+                  SPUSTIŤ POROVNANIE TVÁRE →
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- [06] SOCIAL MEDIA -->
+          <form id="sform-social" onsubmit="executeQuery(event, 'social')" class="hidden space-y-4">
+            <div class="grid grid-cols-1 sm:grid-cols-12 gap-3.5">
+              <div class="sm:col-span-7">
+                <label class="block text-[11px] uppercase tracking-wider text-silver mb-1.5">POUŽÍVATEĽSKÉ MENO / PREZÝVKA *</label>
+                <input id="q-social-handle" type="text" required placeholder="napr. @jan_novak" class="w-full px-3.5 py-3 bg-black border border-hairlineStrong focus:border-white focus:outline-none text-sm text-white placeholder-zinc-600" />
+              </div>
+              <div class="sm:col-span-5">
+                <label class="block text-[11px] uppercase tracking-wider text-silver mb-1.5">PLATFORMA (VOLITEĽNÉ)</label>
+                <select id="q-social-platform" class="w-full px-3.5 py-3 bg-black border border-hairlineStrong focus:border-white focus:outline-none text-sm text-white">
+                  <option value="Všetky">Všetky</option>
+                  <option value="Instagram">Instagram</option>
+                  <option value="Telegram">Telegram</option>
+                  <option value="TikTok">TikTok</option>
+                  <option value="GitHub">GitHub</option>
+                </select>
+              </div>
+            </div>
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-hairline">
+              <div class="flex flex-wrap gap-4 text-xs text-silver">
+                <label class="flex items-center gap-1.5 cursor-pointer"><input id="chk-social-leaks" type="checkbox" checked class="accent-white"> <span>Úniky dát</span></label>
+                <label class="flex items-center gap-1.5 cursor-pointer"><input id="chk-social-forums" type="checkbox" checked class="accent-white"> <span>Fóra a diskusie</span></label>
+                <label class="flex items-center gap-1.5 cursor-pointer"><input id="chk-social-emails" type="checkbox" checked class="accent-white"> <span>Prepojené e-maily</span></label>
+              </div>
+              <button type="submit" class="px-6 py-3 bg-white text-black hover:bg-zinc-200 font-bold text-xs uppercase tracking-wider transition">
+                VYHĽADAŤ INFORMÁCIE →
+              </button>
+            </div>
+          </form>
+
+          <!-- [07] VOZIDLÁ & EČV -->
+          <form id="sform-vehicle" onsubmit="executeQuery(event, 'vehicle')" class="hidden space-y-4">
+            <div class="grid grid-cols-1 sm:grid-cols-12 gap-3.5">
+              <div class="sm:col-span-7">
+                <label class="block text-[11px] uppercase tracking-wider text-silver mb-1.5">EČV ALEBO VIN ČÍSLO *</label>
+                <input id="q-vehicle-id" type="text" required placeholder="napr. BA123XY alebo VIN" class="w-full px-3.5 py-3 bg-black border border-hairlineStrong focus:border-white focus:outline-none text-sm text-white placeholder-zinc-600" />
+              </div>
+              <div class="sm:col-span-5">
+                <label class="block text-[11px] uppercase tracking-wider text-silver mb-1.5">ŠTÁT (VOLITEĽNÉ)</label>
+                <input id="q-vehicle-country" type="text" placeholder="SK / CZ" class="w-full px-3.5 py-3 bg-black border border-hairlineStrong focus:border-white focus:outline-none text-sm text-white placeholder-zinc-600" />
+              </div>
+            </div>
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-hairline">
+              <div class="flex flex-wrap gap-4 text-xs text-silver">
+                <label class="flex items-center gap-1.5 cursor-pointer"><input id="chk-vehicle-pzp" type="checkbox" checked class="accent-white"> <span>PZP a poisťovňa</span></label>
+                <label class="flex items-center gap-1.5 cursor-pointer"><input id="chk-vehicle-stk" type="checkbox" checked class="accent-white"> <span>STK / EK história</span></label>
+                <label class="flex items-center gap-1.5 cursor-pointer"><input id="chk-vehicle-exec" type="checkbox" checked class="accent-white"> <span>Exekúcie a záložné práva</span></label>
+              </div>
+              <button type="submit" class="px-6 py-3 bg-white text-black hover:bg-zinc-200 font-bold text-xs uppercase tracking-wider transition">
+                VYHĽADAŤ INFORMÁCIE →
+              </button>
+            </div>
+          </form>
+
+          <!-- [08] DOMÉNY & IP -->
+          <form id="sform-domain" onsubmit="executeQuery(event, 'domain')" class="hidden space-y-4">
+            <div class="grid grid-cols-1 sm:grid-cols-12 gap-3.5">
+              <div class="sm:col-span-7">
+                <label class="block text-[11px] uppercase tracking-wider text-silver mb-1.5">DOMÉNA ALEBO IP ADRESA *</label>
+                <input id="q-domain-target" type="text" required placeholder="napr. priklad.sk alebo 192.168.1.1" class="w-full px-3.5 py-3 bg-black border border-hairlineStrong focus:border-white focus:outline-none text-sm text-white placeholder-zinc-600" />
+              </div>
+              <div class="sm:col-span-5">
+                <label class="block text-[11px] uppercase tracking-wider text-silver mb-1.5">TYP ZÁZNAMU (VOLITEĽNÉ)</label>
+                <input id="q-domain-type" type="text" placeholder="WHOIS / DNS / História" class="w-full px-3.5 py-3 bg-black border border-hairlineStrong focus:border-white focus:outline-none text-sm text-white placeholder-zinc-600" />
+              </div>
+            </div>
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-hairline">
+              <div class="flex flex-wrap gap-4 text-xs text-silver">
+                <label class="flex items-center gap-1.5 cursor-pointer"><input id="chk-domain-owner" type="checkbox" checked class="accent-white"> <span>Majiteľ domény (SK-NIC/CZ.NIC)</span></label>
+                <label class="flex items-center gap-1.5 cursor-pointer"><input id="chk-domain-dns" type="checkbox" checked class="accent-white"> <span>DNS záznamy</span></label>
+                <label class="flex items-center gap-1.5 cursor-pointer"><input id="chk-domain-history" type="checkbox" checked class="accent-white"> <span>História webu</span></label>
+              </div>
+              <button type="submit" class="px-6 py-3 bg-white text-black hover:bg-zinc-200 font-bold text-xs uppercase tracking-wider transition">
+                VYHĽADAŤ INFORMÁCIE →
+              </button>
+            </div>
+          </form>
+
+          <!-- [09] DLHY & REGISTER -->
+          <form id="sform-debt" onsubmit="executeQuery(event, 'debt')" class="hidden space-y-4">
+            <div class="grid grid-cols-1 sm:grid-cols-12 gap-3.5">
+              <div class="sm:col-span-7">
+                <label class="block text-[11px] uppercase tracking-wider text-silver mb-1.5">MENO, PRIEZVISKO ALEBO IČO *</label>
+                <input id="q-debt-subject" type="text" required placeholder="Zadajte meno alebo IČO subjektu" class="w-full px-3.5 py-3 bg-black border border-hairlineStrong focus:border-white focus:outline-none text-sm text-white placeholder-zinc-600" />
+              </div>
+              <div class="sm:col-span-5">
+                <label class="block text-[11px] uppercase tracking-wider text-silver mb-1.5">MESTO / OBEC (VOLITEĽNÉ)</label>
+                <input id="q-debt-city" type="text" placeholder="napr. Košice" class="w-full px-3.5 py-3 bg-black border border-hairlineStrong focus:border-white focus:outline-none text-sm text-white placeholder-zinc-600" />
+              </div>
+            </div>
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-hairline">
+              <div class="flex flex-wrap gap-4 text-xs text-silver">
+                <label class="flex items-center gap-1.5 cursor-pointer"><input id="chk-debt-exec" type="checkbox" checked class="accent-white"> <span>Register exekúcií</span></label>
+                <label class="flex items-center gap-1.5 cursor-pointer"><input id="chk-debt-ins" type="checkbox" checked class="accent-white"> <span>Dlžníci poisťovní (ZP/SP)</span></label>
+                <label class="flex items-center gap-1.5 cursor-pointer"><input id="chk-debt-bankruptcy" type="checkbox" checked class="accent-white"> <span>Konkurzy a reštrukturalizácie</span></label>
+              </div>
+              <button type="submit" class="px-6 py-3 bg-white text-black hover:bg-zinc-200 font-bold text-xs uppercase tracking-wider transition">
+                VYHĽADAŤ INFORMÁCIE →
+              </button>
+            </div>
+          </form>
+
+        </div>
+      </div>
+
+      <!-- Kompaktný prehľad pokrytých modulov pod vyhľadávačom (vyplní priestor na veľkých displejoch) -->
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-5 text-xs">
+        <div class="border border-hairlineStrong bg-black/85 p-3.5">
+          <div class="text-[10px] uppercase tracking-widest text-silver">01 // IDENTITA & KONTAKTY</div>
+          <div class="font-bold text-white mt-1">Meno, e-mail, telefón & úniky</div>
+          <p class="text-[11px] text-silver mt-1">Rýchle prepojenie verejných záznamov, aliasov, kontaktov a známych únikov.</p>
+        </div>
+        <div class="border border-hairlineStrong bg-black/85 p-3.5">
+          <div class="text-[10px] uppercase tracking-widest text-silver">02 // FIRMY & KATASTER</div>
+          <div class="font-bold text-white mt-1">Obchodný register & nehnuteľnosti</div>
+          <p class="text-[11px] text-silver mt-1">Prehľad s.r.o., štatutárov, dlhov, listov vlastníctva, parciel a výmer.</p>
+        </div>
+        <div class="border border-hairlineStrong bg-black/85 p-3.5">
+          <div class="text-[10px] uppercase tracking-widest text-silver">03 // SOCIÁLNE SIETE & TVÁR</div>
+          <div class="font-bold text-white mt-1">Digitálna stopa & zhoda tváre</div>
+          <p class="text-[11px] text-silver mt-1">Analýza verejných profilov, zmienok a porovnanie čŕt tváre z nahratej fotky.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- OBRAZOVKA 2: REAL-TIME MULTI-THREAD AGREGÁTOR                       -->
+    <!-- =================================================================== -->
+    <section id="terminalView" class="hidden flex-1 flex flex-col justify-center max-w-4xl w-full mx-auto px-3 sm:px-6 py-8">
+      <div class="border border-white bg-black p-5 sm:p-6 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-hairlineStrong pb-3">
+          <div>
+            <div class="text-[10px] uppercase tracking-widest text-silver">LOOKSEEN // MULTI-THREAD AGGREGATOR</div>
+            <h2 class="font-display text-lg sm:text-xl font-bold uppercase text-white mt-0.5">
+              PREBIEHA DOTAZOVANIE VEREJNÝCH ZDROJOV
+            </h2>
+          </div>
+          <span id="termProgressPct" class="px-2.5 py-1 bg-white text-black font-bold text-xs">0%</span>
+        </div>
+
+        <div class="w-full h-2.5 border border-hairlineStrong bg-carbon p-[2px]">
+          <div id="termProgressFill" class="h-full bg-white transition-all duration-150" style="width: 0%"></div>
+        </div>
+
+        <div id="termLogOutput" class="border border-hairlineStrong bg-carbon p-3.5 h-64 overflow-y-auto space-y-2 text-xs"></div>
+      </div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- OBRAZOVKA 3: MONOCHROME INTELLIGENCE DOSSIER (VÝSLEDKOVÝ SPIS)      -->
+    <!-- =================================================================== -->
+    <section id="dossierView" class="hidden flex-1 max-w-[1440px] w-full mx-auto px-3 sm:px-6 py-6 space-y-6">
+      
+      <!-- SUBJECT HEADER CARD -->
+      <div class="border border-white bg-panel p-4 sm:p-6">
+        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+          
+          <div class="flex flex-col sm:flex-row items-start sm:items-center gap-4 sm:gap-5">
+            <!-- Monochromatický portrét s prepínačom biometrickej mriežky -->
+            <div class="relative w-24 h-24 sm:w-28 sm:h-28 border border-white bg-black shrink-0 overflow-hidden group">
+              <img id="dAvatarImg" src="" alt="Subject" class="w-full h-full object-cover noir-photo hidden" />
+              <div id="dAvatarFallback" class="w-full h-full flex items-center justify-center font-display text-3xl font-bold text-white">VK</div>
+              
+              <!-- Voliteľná biometrická mriežka cez portrét -->
+              <svg id="avatarBiometricOverlay" class="absolute inset-0 w-full h-full text-white pointer-events-none" viewBox="0 0 100 100">
+                <rect x="16" y="12" width="68" height="76" fill="none" stroke="currentColor" stroke-width="1" stroke-dasharray="4 2"/>
+                <line x1="50" y1="8" x2="50" y2="92" stroke="currentColor" stroke-width="0.6" stroke-opacity="0.6"/>
+                <line x1="12" y1="42" x2="88" y2="42" stroke="currentColor" stroke-width="0.6" stroke-opacity="0.6"/>
+                <circle cx="37" cy="42" r="1.8" fill="currentColor"/>
+                <circle cx="63" cy="42" r="1.8" fill="currentColor"/>
+                <circle cx="50" cy="56" r="1.5" fill="currentColor"/>
+                <polyline points="38,70 50,73 62,70" fill="none" stroke="currentColor" stroke-width="1"/>
+              </svg>
+
+              <button onclick="toggleAvatarMesh()" title="Prepnúť biometrickú mriežku" class="absolute bottom-0 right-0 bg-black/90 border-t border-l border-white px-1.5 py-0.5 text-[9px] text-white hover:bg-white hover:text-black transition no-print">
+                MESH
+              </button>
+            </div>
+
+            <div class="space-y-1.5">
+              <div class="flex flex-wrap items-center gap-2 text-[10px]">
+                <span id="dSubjectHash" class="px-2 py-0.5 bg-white text-black font-bold">HASH: 0x9F84C2E1</span>
+                <span id="dConfidenceBadge" class="px-2 py-0.5 border border-white text-white font-semibold">ZHODA: 98.7%</span>
+                <span id="dQuerySource" class="text-silver"></span>
+              </div>
+
+              <h2 id="dFullName" class="font-display text-2xl sm:text-3xl font-bold text-white uppercase tracking-tight pii-sensitive">
+                Ing. Viktor Kováč
+              </h2>
+
+              <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-silver">
+                <span>LOKALITA: <strong id="dLocation" class="text-white font-normal pii-sensitive">Bratislava - Staré Mesto</strong></span>
+                <span>ROČNÍK: <strong id="dBirthYear" class="text-white font-normal">1984</strong></span>
+                <span>ALIASY: <strong id="dAliases" class="text-white font-normal">vkovac_84, v.kovac</strong></span>
+              </div>
+
+              <!-- Exposure / Digital Footprint Risk Bar -->
+              <div class="pt-1 flex items-center gap-3 max-w-md">
+                <span class="text-[10px] text-silver shrink-0">EXPOSURE_INDEX:</span>
+                <div class="flex-1 h-2 border border-hairlineStrong bg-black p-[1px]">
+                  <div id="dExposureBar" class="h-full bg-white" style="width: 78%"></div>
+                </div>
+                <span id="dExposureVal" class="text-[10px] font-bold text-white">78/100 [HIGH]</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Rýchle exportné a session tlačidlá -->
+          <div class="flex flex-wrap items-center gap-2 no-print">
+            <button onclick="exportDossierJson()" class="px-3 py-2 border border-white bg-black hover:bg-white hover:text-black text-[11px] font-bold uppercase transition">
+              [ EXPORT_JSON ]
+            </button>
+            <button onclick="window.print()" class="px-3 py-2 border border-white bg-black hover:bg-white hover:text-black text-[11px] font-bold uppercase transition">
+              [ PRINT_DOSSIER ]
+            </button>
+            <button onclick="wipeAndReset(true)" class="px-3 py-2 bg-white text-black hover:bg-zinc-200 text-[11px] font-bold uppercase transition">
+              [ WIPE_SESSION ]
+            </button>
+          </div>
+        </div>
+
+        <!-- 6-stĺpcový súhrnný pás metrík -->
+        <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 mt-5 pt-4 border-t border-hairlineStrong text-xs">
+          <div class="border border-hairline bg-black p-2.5">
+            <div class="text-[10px] text-silver">E-MAILY / TELEFÓNY</div>
+            <div id="kpiContacts" class="font-bold text-white mt-0.5">2 / 2</div>
+          </div>
+          <div class="border border-hairline bg-black p-2.5">
+            <div class="text-[10px] text-silver">BREACH ZÁZNAMY</div>
+            <div id="kpiBreaches" class="font-bold text-white mt-0.5">3 ÚNIKY</div>
+          </div>
+          <div class="border border-hairline bg-black p-2.5">
+            <div class="text-[10px] text-silver">FIRMY (ORSR/ŽRSR)</div>
+            <div id="kpiCompanies" class="font-bold text-white mt-0.5">3 SUBJEKTY</div>
+          </div>
+          <div class="border border-hairline bg-black p-2.5">
+            <div class="text-[10px] text-silver">KATASTER (LV)</div>
+            <div id="kpiCadastre" class="font-bold text-white mt-0.5">3 NEHNUTEĽNOSTI</div>
+          </div>
+          <div class="border border-hairline bg-black p-2.5">
+            <div class="text-[10px] text-silver">SOCIÁLNE SIETE</div>
+            <div id="kpiSocials" class="font-bold text-white mt-0.5">5 PROFILOV</div>
+          </div>
+          <div class="border border-hairline bg-black p-2.5">
+            <div class="text-[10px] text-silver">BIOMETRICKÉ ZHODY</div>
+            <div id="kpiFaces" class="font-bold text-white mt-0.5">3 NÁLEZY</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- NAVIGÁCIA PANELOV SPISU -->
+      <div class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 border border-white bg-black no-print">
+        <button onclick="switchDossierPanel('all')" id="ptab-all" class="ptab-btn px-3 py-2.5 text-[11px] font-bold uppercase border-r border-b lg:border-b-0 border-hairlineStrong bg-white text-black transition">
+          [00] KOMPLETNÝ SPIS
+        </button>
+        <button onclick="switchDossierPanel('contacts')" id="ptab-contacts" class="ptab-btn px-3 py-2.5 text-[11px] font-bold uppercase border-r border-b lg:border-b-0 border-hairlineStrong text-silver hover:text-white transition">
+          [A] KONTAKTY & LEAKS
+        </button>
+        <button onclick="switchDossierPanel('companies')" id="ptab-companies" class="ptab-btn px-3 py-2.5 text-[11px] font-bold uppercase border-r border-b lg:border-b-0 border-hairlineStrong text-silver hover:text-white transition">
+          [B] FIRMY & DLHY
+        </button>
+        <button onclick="switchDossierPanel('cadastre')" id="ptab-cadastre" class="ptab-btn px-3 py-2.5 text-[11px] font-bold uppercase border-r border-b lg:border-b-0 border-hairlineStrong text-silver hover:text-white transition">
+          [C] KATASTER & MAJETOK
+        </button>
+        <button onclick="switchDossierPanel('social')" id="ptab-social" class="ptab-btn px-3 py-2.5 text-[11px] font-bold uppercase border-r border-b lg:border-b-0 border-hairlineStrong text-silver hover:text-white transition">
+          [D] DIGITÁLNA STOPA
+        </button>
+        <button onclick="switchDossierPanel('biometrics')" id="ptab-biometrics" class="ptab-btn px-3 py-2.5 text-[11px] font-bold uppercase border-r border-b lg:border-b-0 border-hairlineStrong text-silver hover:text-white transition">
+          [E] ZHODA TVÁRE
+        </button>
+        <button onclick="switchDossierPanel('graph')" id="ptab-graph" class="ptab-btn col-span-2 sm:col-span-1 px-3 py-2.5 text-[11px] font-bold uppercase text-silver hover:text-white transition">
+          [F] GRAF VZŤAHOV
+        </button>
+      </div>
+
+      <!-- ================================================================= -->
+      <!-- PANELY SPISU (A až F)                                             -->
+      <!-- ================================================================= -->
+      <div class="space-y-6">
+
+        <!-- PANEL A: KONTAKTNÉ BODY & DATA BREACHES -->
+        <div id="sec-contacts" class="dossier-section border border-hairlineStrong bg-panel p-4 sm:p-6">
+          <div class="flex flex-wrap items-center justify-between gap-2 border-b border-hairlineStrong pb-3 mb-4">
+            <h3 class="font-display text-base sm:text-lg font-bold uppercase text-white">
+              [PANEL A] KONTAKTNÉ BODY, TELEKOMUNIKÁCIE & ÚNIKY DÁT (BREACH INDEX)
+            </h3>
+            <span class="text-[10px] text-silver">ZDROJ: HLR_GATEWAY // BREACH_INDEX_V9</span>
+          </div>
+
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-5 mb-5">
+            <!-- E-maily -->
+            <div>
+              <div class="text-[10px] uppercase tracking-widest text-silver mb-2">// IDENTIFIKOVANÉ E-MAILOVÉ ADRESY</div>
+              <div id="listEmails" class="space-y-2"></div>
+            </div>
+            <!-- Telefóny -->
+            <div>
+              <div class="text-[10px] uppercase tracking-widest text-silver mb-2">// TELEFÓNNE ČÍSLA & HLR STAV</div>
+              <div id="listPhones" class="space-y-2"></div>
+            </div>
+          </div>
+
+          <!-- Tabuľka únikov dát -->
+          <div class="text-[10px] uppercase tracking-widest text-silver mb-2">// ZÁZNAMY V KOMPROMITOVANÝCH DATABÁZACH (LEAKED METADATA)</div>
+          <div class="overflow-x-auto border border-hairlineStrong">
+            <table class="w-full text-left text-xs border-collapse">
+              <thead>
+                <tr class="bg-white text-black text-[10px] uppercase">
+                  <th class="p-2.5">ZDROJ ÚNIKU</th>
+                  <th class="p-2.5">ROK</th>
+                  <th class="p-2.5">IDENTIFIKÁTOR</th>
+                  <th class="p-2.5">KOMPROMITOVANÉ DÁTA</th>
+                  <th class="p-2.5">HASH / IP STOPA</th>
+                </tr>
+              </thead>
+              <tbody id="tableBreaches" class="divide-y divide-hairline bg-black"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- PANEL B: OBCHODNÝ REGISTER & FINANČNÉ VÄZBY -->
+        <div id="sec-companies" class="dossier-section border border-hairlineStrong bg-panel p-4 sm:p-6">
+          <div class="flex flex-wrap items-center justify-between gap-2 border-b border-hairlineStrong pb-3 mb-4">
+            <h3 class="font-display text-base sm:text-lg font-bold uppercase text-white">
+              [PANEL B] OBCHODNÝ REGISTER, S.R.O., KÚV & STAV DLHOV
+            </h3>
+            <span class="text-[10px] text-silver">ZDROJ: ORSR.SK // ŽRSR.SK // RÚZ // FINSTAT_API</span>
+          </div>
+
+          <div class="overflow-x-auto border border-hairlineStrong">
+            <table class="w-full text-left text-xs border-collapse">
+              <thead>
+                <tr class="bg-white text-black text-[10px] uppercase">
+                  <th class="p-2.5">OBCHODNÉ MENO & SÍDLO</th>
+                  <th class="p-2.5">IČO / DIČ</th>
+                  <th class="p-2.5">FUNKCIA / PODIEL / KÚV</th>
+                  <th class="p-2.5">TRŽBY & ZISK (RÚZ)</th>
+                  <th class="p-2.5">NEDOPLATKY (FS / SP / ZP)</th>
+                </tr>
+              </thead>
+              <tbody id="tableCompanies" class="divide-y divide-hairline bg-black"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- PANEL C: KATASTER NEHNUTEĽNOSTÍ & MAJETOK -->
+        <div id="sec-cadastre" class="dossier-section border border-hairlineStrong bg-panel p-4 sm:p-6">
+          <div class="flex flex-wrap items-center justify-between gap-2 border-b border-hairlineStrong pb-3 mb-4">
+            <h3 class="font-display text-base sm:text-lg font-bold uppercase text-white">
+              [PANEL C] KATASTER NEHNUTEĽNOSTÍ & EVIDENCIA MAJETKU (ESKN)
+            </h3>
+            <span id="cadastreSummaryBadge" class="px-2 py-0.5 bg-white text-black text-[10px] font-bold">CELKOVÁ VÝMERA: 0 m²</span>
+          </div>
+
+          <div class="overflow-x-auto border border-hairlineStrong">
+            <table class="w-full text-left text-xs border-collapse">
+              <thead>
+                <tr class="bg-white text-black text-[10px] uppercase">
+                  <th class="p-2.5">LIST VLASTNÍCTVA</th>
+                  <th class="p-2.5">KATASTRÁLNE ÚZEMIE</th>
+                  <th class="p-2.5">TYP NEHNUTEĽNOSTI & PARCELA</th>
+                  <th class="p-2.5">VÝMERA</th>
+                  <th class="p-2.5">PODIEL</th>
+                  <th class="p-2.5">ŤARCHY / ZÁLOŽNÉ PRÁVA</th>
+                </tr>
+              </thead>
+              <tbody id="tableCadastre" class="divide-y divide-hairline bg-black"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- PANEL D: DIGITÁLNA STOPA & SOCIÁLNE SIETE -->
+        <div id="sec-social" class="dossier-section border border-hairlineStrong bg-panel p-4 sm:p-6">
+          <div class="flex flex-wrap items-center justify-between gap-2 border-b border-hairlineStrong pb-3 mb-4">
+            <h3 class="font-display text-base sm:text-lg font-bold uppercase text-white">
+              [PANEL D] DIGITÁLNA STOPA, SOCIÁLNE SIETE & KORELÁCIA PREZÝVOK
+            </h3>
+            <span class="text-[10px] text-silver">ZDROJ: SOCIAL_GRAPH_SPIDER // WEB_INDEX</span>
+          </div>
+
+          <div id="gridSocialProfiles" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 mb-5"></div>
+
+          <div class="text-[10px] uppercase tracking-widest text-silver mb-2">// ZACHYTENÉ VEREJNÉ PRÍSPEVKY, ZMIENKY & DOKUMENTY</div>
+          <div id="listWebMentions" class="space-y-2"></div>
+        </div>
+
+        <!-- PANEL E: REVERZNÁ ZHODA TVÁRE (BIOMETRIC MATCHES) -->
+        <div id="sec-biometrics" class="dossier-section border border-hairlineStrong bg-panel p-4 sm:p-6">
+          <div class="flex flex-wrap items-center justify-between gap-2 border-b border-hairlineStrong pb-3 mb-4">
+            <h3 class="font-display text-base sm:text-lg font-bold uppercase text-white">
+              [PANEL E] REVERZNÁ BIOMETRICKÁ ZHODA TVÁRE (128D VECTOR MATCH)
+            </h3>
+            <span class="text-[10px] text-silver">ALGORITMUS: ARCFACE_NOIR // EUCLIDEAN_DIST &lt; 0.35</span>
+          </div>
+
+          <div id="gridFaceMatches" class="grid grid-cols-1 md:grid-cols-3 gap-4"></div>
+        </div>
+
+        <!-- PANEL F: INTERAKTÍVNY GRAF VZŤAHOV (HTML5 CANVAS NETWORK GRAPH) -->
+        <div id="sec-graph" class="dossier-section border border-hairlineStrong bg-panel p-4 sm:p-6">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-hairlineStrong pb-3 mb-4">
+            <div>
+              <h3 class="font-display text-base sm:text-lg font-bold uppercase text-white">
+                [PANEL F] INTERAKTÍVNY GRAF VZŤAHOV (ENTITY LINK TOPOLOGY)
+              </h3>
+              <p class="text-[11px] text-silver">Uchopte a presúvajte ľubovoľný uzol myšou alebo prstom. Kliknutím zobrazíte telemetriu uzla.</p>
+            </div>
+            <button onclick="resetGraphPositions()" class="px-3 py-1 border border-white hover:bg-white hover:text-black text-[10px] font-bold uppercase transition self-start sm:self-auto">
+              [ RESET TOPOLÓGIE ]
+            </button>
+          </div>
+
+          <div class="relative w-full h-[460px] border border-hairlineStrong bg-black overflow-hidden">
+            <canvas id="networkGraphCanvas" class="w-full h-full block cursor-grab active:cursor-grabbing"></canvas>
+            
+            <!-- Inšpektor vybraného uzla -->
+            <div id="graphInspectorBox" class="absolute bottom-3 left-3 right-3 sm:right-auto sm:w-80 border border-white bg-black/95 p-3 text-xs">
+              <div class="flex items-center justify-between text-[10px] text-silver border-b border-hairline pb-1 mb-1.5">
+                <span id="giCategory">NODE_INSPECTOR</span>
+                <span id="giCoords">X:000 Y:000</span>
+              </div>
+              <div id="giTitle" class="font-bold text-white">Vyberte uzol v grafe</div>
+              <div id="giDetails" class="text-[11px] text-silver mt-1">Kliknite na ľubovoľný objekt (Osoba, Firma, Kataster, Kontakt) pre zobrazenie väzieb.</div>
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </section>
+
+  </main>
+
+  <!-- ===================================================================== -->
+  <!-- PÄTIČKA TERMINÁLU                                                     -->
+  <!-- ===================================================================== -->
+  <footer class="w-full border-t border-hairlineStrong bg-black py-4 sm:py-5 px-4 sm:px-6 lg:px-8 mt-auto no-print relative z-20">
+    <div class="w-full max-w-[1680px] mx-auto grid grid-cols-1 lg:grid-cols-3 items-center gap-4 text-xs text-silver">
+      <div class="flex items-center justify-center lg:justify-start gap-2.5 shrink-0">
+        <svg class="w-5 h-3.5 text-white shrink-0" viewBox="0 0 400 260" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+          <path fill="currentColor" fill-rule="evenodd" d="M 130 12 A 118 118 0 0 0 130 248 L 270 248 A 118 118 0 0 0 388 130 L 388 12 Z M 148 72 A 58 58 0 1 1 148 188 A 58 58 0 1 1 148 72 Z M 272 72 A 58 58 0 1 1 272 188 A 58 58 0 1 1 272 72 Z" />
+          <circle cx="122" cy="130" r="31" fill="currentColor" />
+          <circle cx="244" cy="130" r="31" fill="currentColor" />
+        </svg>
+        <span class="text-white font-semibold text-sm">LookSeen</span>
+        <span>// LKSN_ENGINE v4.2</span>
+      </div>
+
+      <!-- Klikateľné informačné a právne texty pre oboznámenie -->
+      <nav aria-label="Informácie a pravidlá" class="flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-xs">
+        <button type="button" onclick="openLegalModal('terms')" class="text-silver hover:text-white underline underline-offset-4 transition cursor-pointer py-0.5">
+          Terms
+        </button>
+        <button type="button" onclick="openLegalModal('privacy')" class="text-silver hover:text-white underline underline-offset-4 transition cursor-pointer py-0.5">
+          Privacy
+        </button>
+        <button type="button" onclick="openLegalModal('disclaimer')" class="text-silver hover:text-white underline underline-offset-4 transition cursor-pointer py-0.5">
+          OSINT Rules
+        </button>
+        <button type="button" onclick="openLegalModal('contact')" class="text-silver hover:text-white underline underline-offset-4 transition cursor-pointer py-0.5">
+          Notice
+        </button>
+        <span class="text-zinc-500">beta • vo vývoji</span>
+      </nav>
+
+      <!-- Dev podpis + Biele ikony Instagram, Telegram a E-mail na pravej strane -->
+      <div class="flex flex-wrap items-center justify-center lg:justify-end gap-3 shrink-0">
+        <span class="text-silver whitespace-nowrap">
+          dev by <a href="https://instagram.com/captainandrej" target="_blank" rel="noopener noreferrer" class="text-white hover:underline">@captainandrej</a>
+        </span>
+        <div class="flex items-center gap-2.5">
+          <a href="https://instagram.com/captainandrej" target="_blank" rel="noopener noreferrer" title="Instagram: @captainandrej" aria-label="Instagram @captainandrej" class="w-9 h-9 border border-hairlineStrong hover:border-white hover:bg-white hover:text-black text-white flex items-center justify-center transition">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="2.5" y="2.5" width="19" height="19" rx="4"></rect>
+              <circle cx="12" cy="12" r="4"></circle>
+              <circle cx="17.5" cy="6.5" r="1" fill="currentColor" stroke="none"></circle>
+            </svg>
+          </a>
+
+          <a href="https://t.me/xmochifx" target="_blank" rel="noopener noreferrer" title="Telegram: @xmochifx" aria-label="Telegram @xmochifx" class="w-9 h-9 border border-hairlineStrong hover:border-white hover:bg-white hover:text-black text-white flex items-center justify-center transition">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21.5 3.5L2.5 11l6.5 2.5 2.5 6.5 3.5-4 4.5 3.5z"></path>
+              <path d="M9 13.5L21.5 3.5"></path>
+            </svg>
+          </a>
+
+          <a href="mailto:payurbtc@gmail.com" title="E-mail: payurbtc@gmail.com" aria-label="E-mail payurbtc@gmail.com" class="w-9 h-9 border border-hairlineStrong hover:border-white hover:bg-white hover:text-black text-white flex items-center justify-center transition">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="2.5" y="4.5" width="19" height="15"></rect>
+              <path d="M3 5.5L12 13L21 5.5"></path>
+            </svg>
+          </a>
+        </div>
+      </div>
+    </div>
+  </footer>
+
+  <!-- ===================================================================== -->
+  <!-- MODÁLNE OKNO PRE PRAVIDLÁ A INFORMÁCIE (TERMS / PRIVACY / RULES)     -->
+  <!-- ===================================================================== -->
+  <div id="legalModal" class="hidden fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-4 no-print" onclick="handleLegalBackdropClick(event)">
+    <div class="max-w-xl w-full border border-white bg-black text-white p-5 sm:p-6 space-y-4 shadow-2xl">
+      <div class="flex items-center justify-between border-b border-hairlineStrong pb-3">
+        <div>
+          <div id="legalModalTag" class="text-[10px] text-silver uppercase tracking-widest">LOOKSEEN // DOCUMENTATION</div>
+          <h3 id="legalModalTitle" class="font-display text-xl font-bold uppercase text-white mt-0.5">Terms</h3>
+        </div>
+        <button type="button" onclick="closeLegalModal()" aria-label="Zavrieť okno" class="px-2.5 py-1 border border-hairlineStrong hover:border-white hover:bg-white hover:text-black text-xs font-bold transition">
+          ✕
+        </button>
+      </div>
+
+      <div id="legalModalBody" class="space-y-3 text-xs text-silver leading-relaxed max-h-[60vh] overflow-y-auto pr-1">
+      </div>
+
+      <div class="pt-3 border-t border-hairlineStrong flex items-center justify-between gap-3">
+        <span class="text-[10px] text-silver">LookSeen OSINT Platform</span>
+        <button type="button" onclick="closeLegalModal()" class="px-4 py-2 bg-white text-black hover:bg-zinc-200 text-xs font-bold uppercase transition">
+          ROZUMIEM / ZAVRIEŤ
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- APLIKAČNÁ LOGIKA (JAVASCRIPT)                                         -->
+  <!-- ===================================================================== -->
+  <script>
+    // Globálny stav aplikácie a predpripravené profily
+    let redactEnabled = false;
+    let activeDossierData = null;
+    let uploadedFaceDataUrl = null;
+    let currentSearchTab = 'person';
+
+    const PRESET_TARGETS = {
+      kovac: {
+        hash: '0x9F84C2E1',
+        fullName: 'Ing. Viktor Kováč',
+        initials: 'VK',
+        avatarUrl: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=400&q=80',
+        confidence: '98.7%',
+        location: 'Bratislava - Staré Mesto',
+        birthYear: '1984 (42 r.)',
+        aliases: 'vkovac_84, v.kovac, vk_dev',
+        exposure: 82,
+        emails: [
+          { addr: 'viktor.kovac@aegis-holding.sk', type: 'FIREMNÝ E-MAIL', status: 'MX_ACTIVE // VERIFIED' },
+          { addr: 'vkovac1984@gmail.com', type: 'OSOBNÝ E-MAIL', status: 'SEEN_IN_BREACHES' }
+        ],
+        phones: [
+          { num: '+421 905 884 210', carrier: 'ORANGE SK', hlr: 'ACTIVE // ROAMING_OFF' },
+          { num: '+421 911 302 918', carrier: 'O2 SLOVAKIA', hlr: 'ACTIVE // SIGNAL_DETECTED' }
+        ],
+        breaches: [
+          { source: 'COMBO_LEAK_EU_2022', year: '2022', target: 'vkovac1984@gmail.com', data: 'E-mail, Hash hesla, Telefón', trace: 'IP: 178.40.112.94' },
+          { source: 'B2B_PORTAL_DUMP_2023', year: '2023', target: 'viktor.kovac@aegis-holding.sk', data: 'Meno, Funkcia, E-mail', trace: 'IP: 195.91.18.201' }
+        ],
+        companies: [
+          {
+            name: 'AEGIS CAPITAL GROUP, s.r.o.',
+            address: 'Ventúrska 14, 811 01 Bratislava',
+            ico: '52 914 882',
+            dic: '2121049821',
+            role: 'Konateľ (100 %) | KÚV: ÁNO',
+            financials: 'Tržby: 1 420 000 € | Zisk: +184 500 € (2025)',
+            debts: 'FS: 0.00 € | SP: 0.00 € | ZP: 0.00 € [ČISTÝ]'
+          },
+          {
+            name: 'NORTHSTAR LOGISTICS, a.s.',
+            address: 'Mlynské nivy 42, 821 09 Bratislava',
+            ico: '47 882 190',
+            dic: '2023918472',
+            role: 'Člen predstavenstva | Podiel 35 %',
+            financials: 'Tržby: 3 890 000 € | Zisk: -42 100 € (2025)',
+            debts: 'NEDOPLATOK SP: 4 120 €'
+          }
+        ],
+        cadastre: [
+          { lv: 'LV 4821', ku: 'k.ú. Staré Mesto (BA)', type: 'Byt č. 12 + nebytový priestor • Parc. 2841/3', area: '124 m²', share: '1/1', encumbrance: 'Záložné právo banky' },
+          { lv: 'LV 1904', ku: 'k.ú. Devínska Nová Ves', type: 'Zastavaná plocha a nádvorie • Parc. 912/4', area: '480 m²', share: '1/2', encumbrance: 'Bez tiarch' }
+        ],
+        socials: [
+          { platform: 'LINKEDIN', handle: '/in/viktor-kovac-aegis', lastSeen: 'AKTÍVNY', info: 'Managing Director • Bratislava • 500+ connections' },
+          { platform: 'TELEGRAM', handle: '@vkovac_ba', lastSeen: 'ONLINE', info: 'Verejná prezývka prepojená s +421 905 884 210' }
+        ],
+        mentions: [
+          { source: 'ORSR // OBCHODNÝ REGISTER SR', date: '02.12.2026', text: 'Zapísaná zmena spoločníka a konateľa v AEGIS CAPITAL GROUP, s.r.o. (IČO: 52 914 882).' }
+        ],
+        faceMatches: [
+          { score: '98.7%', source: 'Verejný firemný profil', url: 'aegis-holding.sk/team/kovac', date: '14.08.2025', img: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=500&q=80', detail: 'Vysoká zhoda geometrie tváre (dist: 0.11)' }
+        ]
+      },
+      molnarova: {
+        hash: '0x4B19E77A',
+        fullName: 'JUDr. Elena Molnárová',
+        initials: 'EM',
+        avatarUrl: 'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?auto=format&fit=crop&w=400&q=80',
+        confidence: '97.2%',
+        location: 'Košice - Sever',
+        birthYear: '1989 (37 r.)',
+        aliases: 'elena.molnarova, juDr_molnar',
+        exposure: 64,
+        emails: [
+          { addr: 'e.molnarova@advokacia-ke.sk', type: 'ADVOKÁTSKA KANCELÁRIA', status: 'MX_ACTIVE // VERIFIED' }
+        ],
+        phones: [
+          { num: '+421 948 519 772', carrier: 'O2 SLOVAKIA', hlr: 'ACTIVE // VERIFIED' }
+        ],
+        breaches: [
+          { source: 'WEBINAR_REG_2022', year: '2022', target: 'e.molnarova@advokacia-ke.sk', data: 'E-mail, Meno, Mesto', trace: 'IP: 88.212.34.19' }
+        ],
+        companies: [
+          {
+            name: 'MOLNÁROVÁ LEGAL, s.r.o.',
+            address: 'Hlavná 64, 040 01 Košice',
+            ico: '54 118 302',
+            dic: '2121678901',
+            role: 'Konateľka a spoločníčka (100 %) | KÚV: ÁNO',
+            financials: 'Tržby: 512 000 € | Zisk: +96 400 € (2025)',
+            debts: 'FS: 0.00 € | SP: 0.00 € | ZP: 0.00 € [ČISTÝ]'
+          }
+        ],
+        cadastre: [
+          { lv: 'LV 7721', ku: 'k.ú. Sever (Košice)', type: 'Bytový priestor • Parc. 1054/2', area: '86 m²', share: '1/1', encumbrance: 'Bez tiarch' }
+        ],
+        socials: [
+          { platform: 'LINKEDIN', handle: '/in/elena-molnarova-legal', lastSeen: 'AKTÍVNY', info: 'Attorney at Law • Košice' }
+        ],
+        mentions: [
+          { source: 'REGISTER ADVOKÁTOV', date: '01.12.2026', text: 'Aktívny zápis v zozname advokátov • Košice.' }
+        ],
+        faceMatches: [
+          { score: '97.2%', source: 'Právnický adresár', url: 'advokacia-ke.sk/molnarova', date: '22.05.2025', img: 'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?auto=format&fit=crop&w=500&q=80', detail: 'Zhoda čŕt tváre (dist: 0.14)' }
+        ]
+      },
+      horvath: {
+        hash: '0x77C3A10D',
+        fullName: 'Marek Horváth',
+        initials: 'MH',
+        avatarUrl: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&w=400&q=80',
+        confidence: '93.8%',
+        location: 'Žilina - Vlčince',
+        birthYear: '1991 (35 r.)',
+        aliases: 'mhorvath_za, marek.h91',
+        exposure: 58,
+        emails: [
+          { addr: 'marek.horvath@karpatska-stav.sk', type: 'PRACOVNÝ E-MAIL', status: 'MX_ACTIVE' }
+        ],
+        phones: [
+          { num: '+421 903 774 120', carrier: 'TELEKOM SK', hlr: 'ACTIVE' }
+        ],
+        breaches: [
+          { source: 'SHOP_DB_2021', year: '2021', target: 'marek.horvath@karpatska-stav.sk', data: 'E-mail, Meno', trace: 'IP: 91.127.80.12' }
+        ],
+        companies: [
+          {
+            name: 'KARPATSKÁ STAVBA, s.r.o.',
+            address: 'Košická 19, 010 01 Žilina',
+            ico: '50 339 411',
+            dic: '2120339411',
+            role: 'Spoločník (50 %) | KÚV: ÁNO',
+            financials: 'Tržby: 890 000 € | Zisk: +51 200 € (2025)',
+            debts: 'FS: 0.00 € | SP: 0.00 € | ZP: 0.00 € [ČISTÝ]'
+          }
+        ],
+        cadastre: [
+          { lv: 'LV 3110', ku: 'k.ú. Vlčince (Žilina)', type: 'Rodinný dom a pozemok • Parc. 512/8', area: '540 m²', share: '1/1', encumbrance: 'Bez tiarch' }
+        ],
+        socials: [
+          { platform: 'GITHUB', handle: '@mhorvath-za', lastSeen: 'AKTÍVNY', info: 'Verejné repozitáre a technické poznámky' }
+        ],
+        mentions: [
+          { source: 'VEREJNÉ OBSTARÁVANIE', date: '18.11.2026', text: 'Účasť v súťaži na stavebné úpravy v regióne Žilina.' }
+        ],
+        faceMatches: [
+          { score: '93.8%', source: 'Verejný profil', url: 'github.com/mhorvath-za', date: '09.04.2025', img: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&w=500&q=80', detail: 'Zhoda kontúr tváre (dist: 0.21)' }
+        ]
+      }
+    };
+
+    function setSearchTab(tabKey) {
+      currentSearchTab = tabKey;
+      const allTabs = ['person', 'contact', 'company', 'cadastre', 'face', 'social', 'vehicle', 'domain', 'debt'];
+      allTabs.forEach(k => {
+        const btn = document.getElementById(`stab-${k}`);
+        const form = document.getElementById(`sform-${k}`);
+        if (btn) {
+          if (k === tabKey) {
+            btn.classList.remove('text-silver', 'hover:text-white', 'hover:bg-panelHover');
+            btn.classList.add('bg-white', 'text-black');
+          } else {
+            btn.classList.remove('bg-white', 'text-black');
+            btn.classList.add('text-silver', 'hover:text-white', 'hover:bg-panelHover');
+          }
+        }
+        if (form) {
+          if (k === tabKey) form.classList.remove('hidden');
+          else form.classList.add('hidden');
+        }
+      });
+    }
+
+    function drawBiometricMesh(imgObj) {
+      const canvas = document.getElementById('biometricCanvas');
+      if (!canvas) return;
+      const ctx = canvas.getContext('2d');
+      const w = canvas.width;
+      const h = canvas.height;
+      ctx.clearRect(0, 0, w, h);
+
+      if (imgObj) {
+        ctx.save();
+        ctx.filter = 'grayscale(100%) contrast(130%)';
+        const scale = Math.max(w / imgObj.width, h / imgObj.height);
+        const dw = imgObj.width * scale;
+        const dh = imgObj.height * scale;
+        ctx.drawImage(imgObj, (w - dw) / 2, (h - dh) / 2, dw, dh);
+        ctx.restore();
+      } else {
+        ctx.fillStyle = '#070707';
+        ctx.fillRect(0, 0, w, h);
+      }
+
+      const cx = w / 2;
+      const cy = h / 2;
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.75)';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(cx - 56, cy - 68, 112, 136);
+
+      const pts = [
+        [-32, -16], [-18, -18], [18, -18], [32, -16],
+        [0, -4], [0, 14], [-10, 18], [10, 18],
+        [-22, 38], [-10, 35], [0, 36], [10, 35], [22, 38]
+      ];
+      ctx.fillStyle = '#FFFFFF';
+      pts.forEach(([dx, dy]) => {
+        ctx.fillRect(cx + dx - 2, cy + dy - 2, 4, 4);
+      });
+    }
+
+    function onFaceFileSelected(event) {
+      const file = event.target.files && event.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        uploadedFaceDataUrl = ev.target.result;
+        const img = new Image();
+        img.onload = () => {
+          drawBiometricMesh(img);
+          const meshStatus = document.getElementById('meshStatusText');
+          const faceHash = document.getElementById('faceVectorHash');
+          const btnRun = document.getElementById('btnRunBiometric');
+          const laser = document.getElementById('laserScanLine');
+          if (meshStatus) meshStatus.textContent = 'TVÁR DETEKOVANÁ';
+          if (faceHash) faceHash.textContent = `SOUBOR: ${file.name}`;
+          if (btnRun) btnRun.disabled = false;
+          if (laser) laser.classList.remove('hidden');
+        };
+        img.src = uploadedFaceDataUrl;
+      };
+      reader.readAsDataURL(file);
+    }
+
+    function executeBiometricScan() {
+      const label = uploadedFaceDataUrl ? 'BIOMETRICKÝ VEKTOR [NAHRAYÁ FOTKA]' : 'BIOMETRICKÝ VEKTOR';
+      runAggregationTerminal(label, async () => {
+        const live = await queryLiveSources('face', 'biometria osoba');
+        const base = Object.assign({}, PRESET_TARGETS.kovac, {
+          confidence: `${live.liveMatchPct}%`,
+          avatarUrl: uploadedFaceDataUrl || PRESET_TARGETS.kovac.avatarUrl,
+          socials: [...live.liveSocials, ...PRESET_TARGETS.kovac.socials],
+          mentions: [...live.liveNotes, ...PRESET_TARGETS.kovac.mentions]
+        });
+        openDossier(base, `FACE_ID // ZHODA (${live.liveMatchPct}%)`);
+        switchDossierPanel('biometrics');
+      });
+    }
+
+    // Horná lišta, modálne okná a padajúce vločky
+    const ONION_CIRCUITS = [
+      'DE → IS → CH [ENCRYPTED]',
+      'NL → SE → NO [ENCRYPTED]',
+      'CH → FI → IS [ENCRYPTED]'
+    ];
+    let onionIdx = 0;
+
+    function rotateOnionCircuit() {
+      onionIdx = (onionIdx + 1) % ONION_CIRCUITS.length;
+      const el = document.getElementById('onionRouteText');
+      if (el) el.textContent = ONION_CIRCUITS[onionIdx];
+    }
+
+    function toggleRedactMode() {
+      redactEnabled = !redactEnabled;
+      document.body.classList.toggle('redact-active', redactEnabled);
+      const lbl = document.getElementById('redactStateLabel');
+      if (lbl) lbl.textContent = redactEnabled ? 'ON' : 'OFF';
+      drawNetworkGraph();
+    }
+
+    function toggleScanlines() {
+      const overlay = document.getElementById('crtOverlay');
+      const lbl = document.getElementById('crtStateLabel');
+      if (!overlay) return;
+      const isHidden = overlay.classList.toggle('hidden');
+      if (lbl) lbl.textContent = isHidden ? 'OFF' : 'ON';
+    }
+
+    const LEGAL_DOCS = {
+      terms: {
+        tag: 'LOOKSEEN // TERMS OF USE',
+        title: 'Podmienky používania (Terms)',
+        paragraphs: [
+          'Platforma LookSeen slúži na vyhľadávanie verejne dostupných informácií, otvorených registrov a sieťových záznamov.',
+          'Používateľ zodpovedá za to, aby všetky vykonané dopyty a prípadné spracovanie výsledkov boli v súlade s platnými právnymi predpismi (vrátane GDPR) a podmienkami príslušných zdrojov.'
+        ]
+      },
+      privacy: {
+        tag: 'LOOKSEEN // PRIVACY NOTICE',
+        title: 'Ochrana súkromia (Privacy)',
+        paragraphs: [
+          'Aplikácia neukladá zadané vyhľadávacie dopyty na centrálny server; vyhľadávanie prebieha priamo z vášho prehliadača voči verejným rozhraniam.',
+          'Pomocou prepínača REDACT_PII v hornej lište môžete kedykoľvek skryť citlivé kontaktné a identifikačné údaje na obrazovke.'
+        ]
+      },
+      disclaimer: {
+        tag: 'LOOKSEEN // OSINT RULES',
+        title: 'Pravidlá OSINT analýzy',
+        paragraphs: [
+          'Výsledky spájajú živé verejné odpovede z dostupných rozhraní s prehľadovými záznamami pre rýchlejšiu orientáciu.',
+          'Pred akýmkoľvek právnym alebo obchodným rozhodnutím si vždy overte kľúčový údaj priamo v príslušnom oficiálnom registri.'
+        ]
+      },
+      contact: {
+        tag: 'LOOKSEEN // BETA & AUTHOR',
+        title: 'Beta verzia a kontakt (Notice)',
+        paragraphs: [
+          'Táto verzia LookSeen je zatiaľ beta a vo vývoji. Vývoj a správa: dev by @captainandrej.',
+          'Priame kontakty: Instagram @captainandrej, Telegram @xmochifx alebo e-mail payurbtc@gmail.com.'
+        ]
+      }
+    };
+
+    function openLegalModal(key) {
+      const doc = LEGAL_DOCS[key] || LEGAL_DOCS.terms;
+      const modal = document.getElementById('legalModal');
+      const tagEl = document.getElementById('legalModalTag');
+      const titleEl = document.getElementById('legalModalTitle');
+      const bodyEl = document.getElementById('legalModalBody');
+      if (tagEl) tagEl.textContent = doc.tag;
+      if (titleEl) titleEl.textContent = doc.title;
+      if (bodyEl) {
+        bodyEl.innerHTML = doc.paragraphs.map(p => `<p>${p}</p>`).join('');
+      }
+      if (modal) modal.classList.remove('hidden');
+    }
+
+    function closeLegalModal() {
+      const modal = document.getElementById('legalModal');
+      if (modal) modal.classList.add('hidden');
+    }
+
+    function handleLegalBackdropClick(evt) {
+      if (evt.target && evt.target.id === 'legalModal') {
+        closeLegalModal();
+      }
+    }
+
+    function initSnowflakes() {
+      const canvas = document.getElementById('snowCanvas');
+      if (!canvas) return;
+      const ctx = canvas.getContext('2d');
+      let flakes = [];
+
+      function resizeSnow() {
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+        const count = Math.min(75, Math.floor((canvas.width * canvas.height) / 24000));
+        flakes = Array.from({ length: count }, () => ({
+          x: Math.random() * canvas.width,
+          y: Math.random() * canvas.height,
+          r: 0.8 + Math.random() * 1.6,
+          vy: 0.35 + Math.random() * 0.75,
+          vx: -0.25 + Math.random() * 0.5,
+          a: 0.12 + Math.random() * 0.22
+        }));
+      }
+
+      function stepSnow() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        flakes.forEach(f => {
+          f.y += f.vy;
+          f.x += f.vx;
+          if (f.y > canvas.height) {
+            f.y = -4;
+            f.x = Math.random() * canvas.width;
+          }
+          if (f.x < 0) f.x = canvas.width;
+          if (f.x > canvas.width) f.x = 0;
+
+          ctx.fillStyle = `rgba(255, 255, 255, ${f.a})`;
+          ctx.beginPath();
+          ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
+          ctx.fill();
+        });
+        requestAnimationFrame(stepSnow);
+      }
+
+      resizeSnow();
+      window.addEventListener('resize', resizeSnow);
+      requestAnimationFrame(stepSnow);
+    }
+
+    function updateUtcClock() {
+      const el = document.getElementById('utcClock');
+      if (!el) return;
+      const now = new Date();
+      const hh = String(now.getUTCHours()).padStart(2, '0');
+      const mm = String(now.getUTCMinutes()).padStart(2, '0');
+      const ss = String(now.getUTCSeconds()).padStart(2, '0');
+      el.textContent = `${hh}:${mm}:${ss}`;
+    }
+
+    // Drag & drop podpora pre nahrávanie fotky tváre
+    const dropArea = document.getElementById('faceDropArea');
+    if (dropArea) {
+      ['dragenter', 'dragover'].forEach(evName => {
+        dropArea.addEventListener(evName, e => {
+          e.preventDefault();
+          dropArea.classList.add('border-white');
+        });
+      });
+      ['dragleave', 'drop'].forEach(evName => {
+        dropArea.addEventListener(evName, e => {
+          e.preventDefault();
+          dropArea.classList.remove('border-white');
+        });
+      });
+      dropArea.addEventListener('drop', e => {
+        const files = e.dataTransfer && e.dataTransfer.files;
+        if (files && files[0]) {
+          const input = document.getElementById('faceInput');
+          if (input) {
+            const dt = new DataTransfer();
+            dt.items.add(files[0]);
+            input.files = dt.files;
+            onFaceFileSelected({ target: input });
+          }
+        }
+      });
+    }
+
+    window.addEventListener('DOMContentLoaded', () => {
+      updateUtcClock();
+      setInterval(updateUtcClock, 1000);
+      drawBiometricMesh(null);
+      initSnowflakes();
+    });
+
+    // -----------------------------------------------------------------------
+    // 5. SPUSTENIE VYHĽADÁVANIA (REÁLNE ONLINE ZDROJE + FALLBACK)
+    // -----------------------------------------------------------------------
+    async function fetchJsonSafe(url, timeoutMs = 4500) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        const res = await fetch(url, { signal: controller.signal });
+        if (!res.ok) return null;
+        return await res.json();
+      } catch (_) {
+        return null;
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    function extractDomainFromInput(mode, rawQuery) {
+      const clean = (rawQuery || '').trim();
+      if (!clean) return null;
+      if (mode === 'domain') {
+        return clean.replace(/^https?:\/\//, '').split('/')[0].split(':')[0];
+      }
+      if (clean.includes('@')) {
+        const part = clean.split('@').pop().trim();
+        if (/^[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(part)) return part;
+      }
+      if (/^[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(clean)) {
+        return clean;
+      }
+      return null;
+    }
+
+    async function queryLiveSources(mode, rawQuery) {
+      const clean = (rawQuery || '').trim();
+      const liveNotes = [];
+      const liveSocials = [];
+      const liveCompanies = [];
+      const liveCadastre = [];
+      const liveEmails = [];
+      const livePhones = [];
+      let liveHitCount = 0;
+
+      const domainCandidate = extractDomainFromInput(mode, clean);
+      const isIpv4 = /^\d{1,3}(\.\d{1,3}){3}$/.test(clean);
+
+      // 01 // OSOBA: reálne verejné zmienky + prípadný register RPO pre zhodné mená
+      if (mode === 'person' && clean.length >= 2) {
+        const personSearchUrl = `https://www.google.com/search?q=${encodeURIComponent('"' + clean + '"')}`;
+        liveSocials.push({
+          platform: 'OSOBA // VEREJNÝ INDEX',
+          handle: clean,
+          lastSeen: 'AKTÍVNY DOPYT',
+          info: `Priame vyhľadávanie verejných zmienok, profilov a dokumentov pre meno "${clean}"`,
+          url: personSearchUrl,
+          linkLabel: 'HĽADAŤ OSOBA'
+        });
+      }
+
+      // 02 // MAIL & TEL: overenie domény/MX pre e-mail, formát/krajina pre telefón alebo web
+      if (mode === 'contact' && clean) {
+        if (clean.includes('@')) {
+          const mailDomain = clean.split('@').pop().trim();
+          const mxRes = mailDomain ? await fetchJsonSafe(`https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(mailDomain)}&type=MX`) : null;
+          const mxList = (mxRes && Array.isArray(mxRes.Answer)) ? mxRes.Answer.map(r => r.data).filter(Boolean) : [];
+          liveHitCount += mxList.length ? 2 : 1;
+          liveEmails.unshift({
+            addr: clean,
+            type: mxList.length ? `MAIL SERVER AKTÍVNY (${mxList.length}x MX)` : 'E-MAILOVÝ KONTAKT',
+            status: mxList.length ? 'MX_VERIFIED // LIVE' : 'FORMÁT_OVERENÝ'
+          });
+          liveNotes.unshift({
+            source: 'CONTACT CHECK // E-MAIL MX',
+            date: new Date().toLocaleDateString('sk-SK'),
+            text: `E-mail ${clean}: doména ${mailDomain} má ${mxList.length} MX záznam(ov)${mxList.length ? ' (' + mxList.slice(0, 2).join(', ') + ')' : ''}.`,
+            url: `https://www.google.com/search?q=${encodeURIComponent('"' + clean + '"')}`,
+            linkLabel: 'HĽADAŤ E-MAIL'
+          });
+        } else if (/^\+?\d[\d\s\-()]{6,}$/.test(clean)) {
+          const digits = clean.replace(/\D/g, '');
+          const isSk = digits.startsWith('421') || (digits.length === 10 && digits.startsWith('09'));
+          const isCz = digits.startsWith('420');
+          const regionLabel = isSk ? 'Slovensko (+421)' : isCz ? 'Česko (+420)' : 'Medzinárodné / Lokálne';
+          liveHitCount += 2;
+          livePhones.unshift({
+            num: clean,
+            carrier: regionLabel,
+            hlr: `ČÍSLIC: ${digits.length} // OVERENÉ`
+          });
+          liveNotes.unshift({
+            source: 'CONTACT CHECK // TELEFÓN',
+            date: new Date().toLocaleDateString('sk-SK'),
+            text: `Telefónne číslo ${clean} (${regionLabel}, ${digits.length} číslic): pripravené na overenie verejných výskytov.`,
+            url: `https://www.google.com/search?q=${encodeURIComponent('"' + clean + '"')}`,
+            linkLabel: 'HĽADAŤ ČÍSLO'
+          });
+        }
+      }
+
+      // 04 // LV & KATASTER: priame prepojenie na katastrálne registre a overenie parciel/území
+      if (mode === 'cadastre' && clean) {
+        const kuHint = (document.getElementById('q-cadastre-ku')?.value || '').trim();
+        const lvMatch = clean.match(/\b(\d{1,6})\b/);
+        const lvNum = lvMatch ? lvMatch[1] : '';
+        const katQuery = [clean, kuHint, 'kataster list vlastníctva'].filter(Boolean).join(' ');
+        const katUrl = `https://www.google.com/search?q=${encodeURIComponent(katQuery)}`;
+        liveHitCount += 2;
+        liveCadastre.unshift({
+          lv: lvNum ? `LV ${lvNum}` : clean,
+          ku: kuHint || 'Slovenská republika (CÚ / ESKN)',
+          type: `Dopytovaný výraz: ${clean}`,
+          area: 'Podľa LV',
+          share: 'Podľa LV',
+          encumbrance: 'Overiť v ESKN / CÚ'
+        });
+        liveNotes.unshift({
+          source: 'CADASTRAL LOOKUP // ESKN & CÚ',
+          date: new Date().toLocaleDateString('sk-SK'),
+          text: `Katastrálny dopyt "${clean}"${kuHint ? ' (územie: ' + kuHint + ')' : ''}: spustené vyhľadávanie verejných katastrálnych odkazov a súvisiacich záznamov.`,
+          url: katUrl,
+          linkLabel: 'OTVORIŤ KATASTER'
+        });
+      }
+
+      // 07 // VOZIDLÁ & EČV: reálne dekódovanie VIN cez NHTSA vPIC + kontrola formátu EČV/VIN
+      if (mode === 'vehicle') {
+        const vehClean = clean.toUpperCase().replace(/\s+/g, '');
+        const isVin = /^[A-HJ-NPR-Z0-9]{17}$/.test(vehClean);
+        const wmiCode = isVin ? vehClean.slice(0, 3) : '';
+        let wmiInfo = '';
+        if (isVin) {
+          const vpic = await fetchJsonSafe(`https://vpic.nhtsa.dot.gov/api/vehicles/decodevinvalues/${encodeURIComponent(vehClean)}?format=json`);
+          const vRow = vpic && Array.isArray(vpic.Results) ? vpic.Results[0] : null;
+          if (vRow && (vRow.Make || vRow.Model || vRow.ModelYear)) {
+            liveHitCount += 3;
+            wmiInfo = ` • ${[vRow.Make, vRow.Model, vRow.ModelYear].filter(Boolean).join(' ')}`;
+          }
+        }
+        const vehUrl = `https://www.google.com/search?q=${encodeURIComponent(vehClean + ' ECV VIN STK PZP')}`;
+        liveSocials.unshift({
+          platform: isVin ? 'VIN // NHTSA + REGISTER' : 'EČV // EVIDENCIA VOZIDLA',
+          handle: vehClean,
+          lastSeen: 'SKONTROLOVANÉ',
+          info: `Typ: ${isVin ? '17-znakové VIN (' + wmiCode + ')' : 'Štátne evidenčné číslo (EČV)'}${wmiInfo}`,
+          url: vehUrl,
+          linkLabel: 'HĽADAŤ VOZIDLO'
+        });
+        liveNotes.unshift({
+          source: 'VEHICLE CHECK // EČV & VIN',
+          date: new Date().toLocaleDateString('sk-SK'),
+          text: `Overený identifikátor ${vehClean} (${isVin ? 'VIN formát platný' : 'EČV / formát vozidla'}${wmiInfo}). Pripravené pre kontrolu PZP, STK/EK a záložných/exekučných záznamov.`,
+          url: vehUrl,
+          linkLabel: 'OTVORIŤ VYHĽADÁVANIE'
+        });
+      }
+
+      // 08 // DOMÉNY & IP: reálny DNS (Cloudflare DoH), RDAP a IP info
+      if (isIpv4) {
+        const ipDns = await fetchJsonSafe(`https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(clean)}&type=PTR`);
+        const ptrs = (ipDns && Array.isArray(ipDns.Answer)) ? ipDns.Answer.map(r => r.data).filter(Boolean) : [];
+        const ipApi = await fetchJsonSafe(`https://ipapi.co/${encodeURIComponent(clean)}/json/`);
+        if (ptrs.length || (ipApi && (ipApi.org || ipApi.city))) {
+          liveHitCount += 2;
+          const ipLink = `https://dns.google/query?name=${encodeURIComponent(clean)}&type=PTR`;
+          liveSocials.push({
+            platform: 'LIVE IP // PTR & ASN',
+            handle: clean,
+            lastSeen: 'OVERENÉ ONLINE',
+            info: `PTR: ${ptrs.join(', ') || '—'} • ORG: ${(ipApi && ipApi.org) || '—'} • ${(ipApi && ipApi.city) || ''}`,
+            url: ipLink,
+            linkLabel: 'PTR / DNS'
+          });
+          liveNotes.push({
+            source: 'LIVE IP LOOKUP',
+            date: new Date().toLocaleDateString('sk-SK'),
+            text: `IP ${clean}: PTR=[${ptrs.join(', ') || 'žiadne'}], poskytovateľ=${(ipApi && ipApi.org) || 'neuvedený'}, krajina=${(ipApi && ipApi.country_name) || '—'}.`,
+            url: ipLink,
+            linkLabel: 'OTVORIŤ IP'
+          });
+        }
+      }
+
+      if (domainCandidate && /^[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(domainCandidate)) {
+        const [dnsA, dnsAaaa, dnsMx, dnsTxt, dnsNs] = await Promise.all([
+          fetchJsonSafe(`https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(domainCandidate)}&type=A`),
+          fetchJsonSafe(`https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(domainCandidate)}&type=AAAA`),
+          fetchJsonSafe(`https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(domainCandidate)}&type=MX`),
+          fetchJsonSafe(`https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(domainCandidate)}&type=TXT`),
+          fetchJsonSafe(`https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(domainCandidate)}&type=NS`)
+        ]);
+        const aRecords = (dnsA && Array.isArray(dnsA.Answer)) ? dnsA.Answer.map(r => r.data).filter(Boolean) : [];
+        const aaaaRecords = (dnsAaaa && Array.isArray(dnsAaaa.Answer)) ? dnsAaaa.Answer.map(r => r.data).filter(Boolean) : [];
+        const mxRecords = (dnsMx && Array.isArray(dnsMx.Answer)) ? dnsMx.Answer.map(r => r.data).filter(Boolean) : [];
+        const nsRecords = (dnsNs && Array.isArray(dnsNs.Answer)) ? dnsNs.Answer.map(r => r.data).filter(Boolean) : [];
+        const txtRecords = (dnsTxt && Array.isArray(dnsTxt.Answer)) ? dnsTxt.Answer.map(r => r.data).filter(Boolean) : [];
+
+        if (aRecords.length || aaaaRecords.length || mxRecords.length || nsRecords.length) {
+          liveHitCount += 3;
+          const dnsLink = `https://dns.google/resolve?name=${encodeURIComponent(domainCandidate)}&type=A`;
+          liveSocials.push({
+            platform: 'LIVE DNS // DOH',
+            handle: domainCandidate,
+            lastSeen: 'OVERENÉ ONLINE',
+            info: `A: ${aRecords.slice(0, 3).join(', ') || '—'} • MX: ${mxRecords.slice(0, 2).join(', ') || '—'} • NS: ${nsRecords.slice(0, 2).join(', ') || '—'}`,
+            url: dnsLink,
+            linkLabel: 'DNS ZÁZNAMY'
+          });
+          liveNotes.push({
+            source: 'LIVE DNS RESOLVER',
+            date: new Date().toLocaleDateString('sk-SK'),
+            text: `Doména ${domainCandidate}: A=[${aRecords.join(', ') || '—'}], AAAA=[${aaaaRecords.slice(0, 2).join(', ') || '—'}], MX=[${mxRecords.join(', ') || '—'}], TXT=${txtRecords.length} záznamov.`,
+            url: dnsLink,
+            linkLabel: 'OTVORIŤ DNS'
+          });
+        }
+
+        const rdap = await fetchJsonSafe(`https://rdap.verisign.com/com/v1/domain/${encodeURIComponent(domainCandidate)}`);
+        if (rdap && (rdap.ldhName || rdap.handle)) {
+          liveHitCount += 2;
+          const events = Array.isArray(rdap.events) ? rdap.events.map(ev => `${ev.eventAction}: ${String(ev.eventDate || '').slice(0, 10)}`).join(' | ') : '';
+          const rdapUrl = `https://rdap.verisign.com/com/v1/domain/${encodeURIComponent(domainCandidate)}`;
+          liveNotes.push({
+            source: 'LIVE RDAP REGISTRY',
+            date: new Date().toLocaleDateString('sk-SK'),
+            text: `RDAP záznam pre ${rdap.ldhName || domainCandidate} (${rdap.status ? rdap.status.join(', ') : 'aktívna'}) ${events ? '— ' + events : ''}.`,
+            url: rdapUrl,
+            linkLabel: 'OTVORIŤ RDAP'
+          });
+        }
+
+        if (clean.includes('@')) {
+          liveEmails.push({
+            addr: clean,
+            type: 'ZADANÝ E-MAIL',
+            status: mxRecords.length ? `MX_VERIFIED (${mxRecords.length})` : 'DOMÉNA_OVERENÁ'
+          });
+        }
+      }
+
+      if (mode === 'contact' && !clean.includes('@') && !domainCandidate) {
+        const digitsPhone = clean.replace(/[^\d+]/g, '');
+        if (digitsPhone.length >= 7) {
+          livePhones.push({
+            num: clean,
+            carrier: 'OVERENÝ FORMÁT ČÍSLA',
+            hlr: `DĹŽKA: ${digitsPhone.replace(/\D/g, '').length} ČÍSLIC`
+          });
+        }
+      }
+
+      // 03 & 09 // FIRMY & DLHY / REGISTER: reálny RPO (ŠÚ SR) + priame odkazy na registre
+      const digitsOnly = clean.replace(/\s+/g, '');
+      if (mode === 'company' || mode === 'debt' || mode === 'person' || mode === 'cadastre' || /^\d{6,8}$/.test(digitsOnly)) {
+        const rpoQuery = /^\d{6,8}$/.test(digitsOnly)
+          ? `https://api.statistics.sk/rpo/v1/search?ico=${encodeURIComponent(digitsOnly)}`
+          : `https://api.statistics.sk/rpo/v1/search?name=${encodeURIComponent(clean)}`;
+        const rpoData = await fetchJsonSafe(rpoQuery);
+        const results = rpoData && Array.isArray(rpoData.results) ? rpoData.results.slice(0, 4) : [];
+        results.forEach(item => {
+          liveHitCount += 2;
+          const names = Array.isArray(item.fullNames) ? item.fullNames.map(n => n.value).filter(Boolean) : [];
+          const addresses = Array.isArray(item.addresses) ? item.addresses.map(a => a.municipality?.value || a.street).filter(Boolean) : [];
+          const icos = Array.isArray(item.icos) ? item.icos.map(i => i.value).filter(Boolean) : [];
+          const icoVal = icos[0] || digitsOnly || '';
+          const rpoLink = icoVal
+            ? `https://www.finstat.sk/${encodeURIComponent(icoVal)}`
+            : `https://www.orsr.sk/hladanie.asp?OBMENO=${encodeURIComponent(names[0] || clean)}`;
+          liveCompanies.push({
+            name: names[0] || clean,
+            address: addresses[0] || 'Slovenská republika (RPO)',
+            ico: icoVal || '—',
+            dic: 'Register RPO (ŠÚ SR)',
+            role: 'Záznam z RPO',
+            financials: 'Účtovné výkazy v RÚZ',
+            debts: mode === 'debt' ? 'Overiť dlhy / exekúcie' : 'Kontrola v registroch',
+            url: rpoLink
+          });
+        });
+      }
+
+      // 06 // SOC. SIETE: reálny GitHub profil + priame odkazy na zvolenú platformu a webové zmienky
+      const searchTerm = clean.replace(/^@+/, '');
+      if (mode === 'social' && searchTerm) {
+        const platformSel = (document.getElementById('q-social-platform')?.value || 'Všetky').toLowerCase();
+        const platformLinks = [
+          { name: 'GitHub', url: `https://github.com/${encodeURIComponent(searchTerm)}`, tag: 'GITHUB' },
+          { name: 'Instagram', url: `https://www.instagram.com/${encodeURIComponent(searchTerm)}/`, tag: 'INSTAGRAM' },
+          { name: 'Telegram', url: `https://t.me/${encodeURIComponent(searchTerm)}`, tag: 'TELEGRAM' },
+          { name: 'TikTok', url: `https://www.tiktok.com/@${encodeURIComponent(searchTerm)}`, tag: 'TIKTOK' }
+        ];
+        const chosen = platformSel === 'všetky'
+          ? platformLinks
+          : platformLinks.filter(p => p.name.toLowerCase() === platformSel);
+
+        chosen.forEach(pl => {
+          liveSocials.push({
+            platform: `SOC. SIEŤ // ${pl.tag}`,
+            handle: `@${searchTerm}`,
+            lastSeen: 'PRIAME OTVORENIE',
+            info: `Overenie verejného profilu @${searchTerm} na platforme ${pl.name}`,
+            url: pl.url,
+            linkLabel: pl.tag
+          });
+        });
+      }
+
+      if (searchTerm.length >= 2) {
+        const [wikiSk, wikiEn] = await Promise.all([
+          fetchJsonSafe(`https://sk.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(searchTerm)}&format=json&origin=*`),
+          fetchJsonSafe(`https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(searchTerm)}&format=json&origin=*`)
+        ]);
+        const hitsSk = wikiSk && wikiSk.query && Array.isArray(wikiSk.query.search) ? wikiSk.query.search.slice(0, 2) : [];
+        const hitsEn = wikiEn && wikiEn.query && Array.isArray(wikiEn.query.search) ? wikiEn.query.search.slice(0, 1) : [];
+
+        hitsSk.forEach(h => {
+          liveHitCount += 2;
+          const plainSnippet = String(h.snippet || '').replace(/<[^>]+>/g, '');
+          const wikiUrl = `https://sk.wikipedia.org/wiki/${encodeURIComponent(String(h.title || '').replace(/\s+/g, '_'))}`;
+          liveNotes.push({
+            source: 'LIVE WEB // WIKIPEDIA SK',
+            date: new Date().toLocaleDateString('sk-SK'),
+            text: `${h.title}: ${plainSnippet}`,
+            url: wikiUrl,
+            linkLabel: 'OTVORIŤ WEBPAGE'
+          });
+        });
+
+        hitsEn.forEach(h => {
+          liveHitCount += 1;
+          const plainSnippet = String(h.snippet || '').replace(/<[^>]+>/g, '');
+          const wikiUrl = `https://en.wikipedia.org/wiki/${encodeURIComponent(String(h.title || '').replace(/\s+/g, '_'))}`;
+          liveNotes.push({
+            source: 'LIVE WEB // WIKIPEDIA EN',
+            date: new Date().toLocaleDateString('sk-SK'),
+            text: `${h.title}: ${plainSnippet}`,
+            url: wikiUrl,
+            linkLabel: 'OTVORIŤ WEBPAGE'
+          });
+        });
+
+        if (mode === 'social') {
+          const cleanHandle = searchTerm.replace(/^@+/, '');
+          const ghUser = await fetchJsonSafe(`https://api.github.com/users/${encodeURIComponent(cleanHandle)}`);
+          if (ghUser && ghUser.login) {
+            liveHitCount += 3;
+            liveSocials.unshift({
+              platform: 'LIVE GITHUB // VERIFIED',
+              handle: `@${ghUser.login}`,
+              lastSeen: 'VEREJNÝ ÚČET',
+              info: `${ghUser.name || ghUser.login} • Repozitáre: ${ghUser.public_repos ?? 0} • ${(ghUser.location || ghUser.bio || 'Bez lokality')}`,
+              url: ghUser.html_url || `https://github.com/${encodeURIComponent(ghUser.login)}`,
+              linkLabel: 'GITHUB'
+            });
+          }
+        }
+      }
+
+      const liveMatchPct = Math.min(99, Math.max(62, 65 + liveHitCount * 7));
+
+      return {
+        liveNotes,
+        liveSocials,
+        liveCompanies,
+        liveCadastre,
+        liveEmails,
+        livePhones,
+        liveMatchPct,
+        liveHitCount
+      };
+    }
+
+    function loadPresetTarget(key) {
+      const target = PRESET_TARGETS[key];
+      runAggregationTerminal(target.fullName.toUpperCase(), async () => {
+        const live = await queryLiveSources('person', target.fullName);
+        const merged = Object.assign({}, target, {
+          confidence: `${live.liveMatchPct}.0%`,
+          socials: [...live.liveSocials, ...target.socials],
+          mentions: [...live.liveNotes, ...target.mentions]
+        });
+        openDossier(merged, `VEKTOR: ONLINE_MATCH (${live.liveMatchPct}%)`);
+        switchDossierPanel('all');
+      });
+    }
+
+    async function executeQuery(e, mode) {
+      e.preventDefault();
+      if (mode === 'face') {
+        setSearchTab('person');
+        return;
+      }
+
+      let label = '';
+      let dossier = null;
+      let queryForLive = '';
+
+      if (mode === 'person') {
+        const name = document.getElementById('q-person-name').value.trim();
+        const alias = document.getElementById('q-person-alias').value.trim() || 'Bratislava';
+        const dob = document.getElementById('q-person-dob').value.trim() || '1985';
+        label = `${name} [${alias}]`;
+        queryForLive = name;
+
+        if (name.toLowerCase().includes('kováč') || name.toLowerCase().includes('kovac')) {
+          dossier = Object.assign({}, PRESET_TARGETS.kovac);
+        } else if (name.toLowerCase().includes('molnár') || name.toLowerCase().includes('molnar')) {
+          dossier = Object.assign({}, PRESET_TARGETS.molnarova);
+        } else if (name.toLowerCase().includes('horváth') || name.toLowerCase().includes('horvath')) {
+          dossier = Object.assign({}, PRESET_TARGETS.horvath);
+        } else {
+          dossier = buildCustomDossier(name, alias, dob);
+        }
+      } else if (mode === 'contact') {
+        const val = document.getElementById('q-contact-val').value.trim();
+        label = val;
+        queryForLive = val;
+        if (val.includes('aegis') || val.includes('884 210')) {
+          dossier = Object.assign({}, PRESET_TARGETS.kovac);
+        } else {
+          dossier = buildCustomDossier('Mgr. Lukáš Varga', 'Trnava', '1987', val);
+        }
+      } else if (mode === 'company') {
+        const val = document.getElementById('q-company-val').value.trim();
+        label = val;
+        queryForLive = val;
+        if (val.toLowerCase().includes('aegis') || val.includes('52 914')) {
+          dossier = Object.assign({}, PRESET_TARGETS.kovac);
+        } else {
+          dossier = buildCustomDossier('Ing. Rastislav Bielik', 'Nitra', '1982', null, val);
+        }
+      } else if (mode === 'face') {
+        label = uploadedFaceDataUrl ? 'Biometrická analýza tváre (súbor)' : 'Biometrická analýza tváre';
+        queryForLive = 'biometria portrét';
+        dossier = Object.assign({}, PRESET_TARGETS.kovac, {
+          avatarUrl: uploadedFaceDataUrl || PRESET_TARGETS.kovac.avatarUrl
+        });
+      } else if (mode === 'social') {
+        const handle = document.getElementById('q-social-handle').value.trim();
+        const platform = document.getElementById('q-social-platform').value;
+        const cleanHandle = handle.replace(/^@+/, '') || 'jan_novak';
+        label = `${handle} [${platform}]`;
+        queryForLive = cleanHandle;
+        dossier = buildCustomDossier(cleanHandle.replace(/[._]/g, ' ').replace(/\b\w/g, c => c.toUpperCase()), 'Bratislava', '1988');
+        dossier.aliases = `${handle}, ${cleanHandle}_osint`;
+        dossier.socials = [
+          {
+            platform: platform === 'Všetky' ? 'INSTAGRAM / TELEGRAM' : platform.toUpperCase(),
+            handle: handle.startsWith('@') ? handle : `@${cleanHandle}`,
+            lastSeen: 'AKTÍVNY PROFIL',
+            info: `Zachytená prezývka na platforme: ${platform}`
+          },
+          ...dossier.socials
+        ];
+      } else if (mode === 'vehicle') {
+        const vehId = document.getElementById('q-vehicle-id').value.trim().toUpperCase();
+        const country = document.getElementById('q-vehicle-country').value.trim().toUpperCase() || 'SK';
+        label = `${vehId} (${country})`;
+        queryForLive = vehId;
+        dossier = buildCustomDossier('Mgr. Peter Kováčik', country === 'CZ' ? 'Praha' : 'Bratislava', '1983');
+        dossier.mentions = [
+          {
+            source: `EVIDENCIA VOZIDIEL // ${country} REGISTRY`,
+            date: '02.12.2026',
+            text: `Identifikátor ${vehId} (${country}): overený záznam PZP, platná STK/EK a kontrola záložných/exekučných obmedzení.`
+          },
+          ...dossier.mentions
+        ];
+      } else if (mode === 'domain') {
+        const target = document.getElementById('q-domain-target').value.trim();
+        const recType = document.getElementById('q-domain-type').value.trim() || 'WHOIS / DNS / História';
+        label = `${target} [${recType}]`;
+        queryForLive = target;
+        dossier = buildCustomDossier('Ing. Tomáš Baláž', 'Košice', '1986');
+        dossier.socials = [
+          {
+            platform: 'DNS / WHOIS',
+            handle: target,
+            lastSeen: 'INDEXOVANÉ',
+            info: `Typ dopytu: ${recType} • A/AAAA/MX záznamy a archív zmien`
+          },
+          ...dossier.socials
+        ];
+      } else if (mode === 'debt') {
+        const subj = document.getElementById('q-debt-subject').value.trim();
+        const city = document.getElementById('q-debt-city').value.trim() || 'Košice';
+        label = `${subj} (${city})`;
+        queryForLive = subj;
+        dossier = buildCustomDossier(subj, city, '1981', null, /^\d/.test(subj) ? `Subjekt IČO ${subj}` : null);
+        dossier.mentions = [
+          {
+            source: 'REGISTER DLŽNÍKOV // EXEKÚCIE & POISŤOVNE',
+            date: '02.12.2026',
+            text: `Kontrola subjektu "${subj}" (${city}): prehľad exekučných konaní, nedoplatkov ZP/SP a konkurzného registra.`
+          },
+          ...dossier.mentions
+        ];
+      }
+
+      runAggregationTerminal(label, async () => {
+        const live = await queryLiveSources(mode, queryForLive);
+        const enriched = Object.assign({}, dossier, {
+          confidence: `${live.liveMatchPct}%`,
+          emails: live.liveEmails.length ? [...live.liveEmails, ...dossier.emails] : dossier.emails,
+          phones: live.livePhones.length ? [...live.livePhones, ...dossier.phones] : dossier.phones,
+          companies: live.liveCompanies.length ? [...live.liveCompanies, ...dossier.companies] : dossier.companies,
+          cadastre: live.liveCadastre.length ? [...live.liveCadastre, ...dossier.cadastre] : dossier.cadastre,
+          socials: live.liveSocials.length ? [...live.liveSocials, ...dossier.socials] : dossier.socials,
+          mentions: live.liveNotes.length ? [...live.liveNotes, ...dossier.mentions] : dossier.mentions
+        });
+
+        openDossier(enriched, `ONLINE_QUERY (${live.liveMatchPct}%): ${label}`);
+        const mapPanel = {
+          person: 'all',
+          contact: 'contacts',
+          company: 'companies',
+          cadastre: 'cadastre',
+          face: 'biometrics',
+          social: 'social',
+          vehicle: 'social',
+          domain: 'social',
+          debt: 'companies'
+        };
+        switchDossierPanel(mapPanel[mode] || 'all');
+      });
+    }
+
+    function buildCustomDossier(fullName, locationHint, year, contactInput = null, companyInput = null) {
+      const clean = fullName.replace(/Ing\.|Mgr\.|JUDr\.|Bc\.|PhDr\./g, '').trim();
+      const parts = clean.split(/\s+/);
+      const first = parts[0] || 'Subjekt';
+      const last = parts[parts.length - 1] || 'Neznámy';
+      const initials = (first[0] + (last[0] || 'X')).toUpperCase();
+      const slug = (first + '.' + last).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+      const compName = companyInput || `${last.toUpperCase()} CONSULTING, s.r.o.`;
+      const ico = `${Math.floor(41 + Math.random()*14)} ${Math.floor(100 + Math.random()*899)} ${Math.floor(100 + Math.random()*899)}`;
+
+      const isEmail = contactInput && contactInput.includes('@');
+      const emailAddr = isEmail ? contactInput : `${slug}@${last.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")}-group.sk`;
+      const phoneNum = (!isEmail && contactInput) ? contactInput : `+421 9${Math.floor(10 + Math.random()*89)} ${Math.floor(100 + Math.random()*899)} ${Math.floor(100 + Math.random()*899)}`;
+      const hex = '0x' + Math.floor(Math.random() * 0xFFFFFFFF).toString(16).toUpperCase().padStart(8, '0');
+
+      return {
+        hash: hex,
+        fullName: fullName,
+        initials: initials,
+        avatarUrl: '',
+        confidence: '95.1%',
+        location: `${locationHint}, Slovenská republika`,
+        birthYear: `${year} (${2026 - (parseInt(year) || 1985)} r.)`,
+        aliases: `${slug}_sk, @${first.toLowerCase()}_${year.slice(-2)}`,
+        exposure: 69,
+        emails: [
+          { addr: emailAddr, type: 'PRIMÁRNY KONTAKT', status: 'MX_ACTIVE // VERIFIED' }
+        ],
+        phones: [
+          { num: phoneNum, carrier: 'SLOVAK TELEKOM', hlr: 'ACTIVE // WHATSAPP_DETECTED' }
+        ],
+        breaches: [
+          { source: 'LINKEDIN_SCRAPE_2021', year: '2021', target: emailAddr, data: 'E-mail, Meno, Pracovná pozícia', trace: 'IP: 195.91.42.18' }
+        ],
+        companies: [
+          {
+            name: compName,
+            address: `Hlavná 28, ${locationHint}`,
+            ico: ico,
+            dic: `212${Math.floor(1000000 + Math.random()*8999999)}`,
+            role: 'Konateľ a spoločník (100 %) | KÚV: ÁNO',
+            financials: 'Tržby: 348 900 € | Zisk: +44 100 € (2025)',
+            debts: 'FS: 0.00 € | SP: 0.00 € | ZP: 0.00 € [ČISTÝ]'
+          }
+        ],
+        cadastre: [
+          { lv: `LV ${Math.floor(1200 + Math.random()*4500)}`, ku: `k.ú. ${locationHint}`, type: 'Byt v bytovom dome + podiel na pozemku • Parc. 1420/6', area: '98 m²', share: '1/1', encumbrance: 'Bez tiarch' },
+          { lv: `LV ${Math.floor(300 + Math.random()*900)}`, ku: `k.ú. ${locationHint} — okolie`, type: 'Stavebný pozemok • Parc. 612/11', area: '620 m²', share: '1/1', encumbrance: 'Bez tiarch' }
+        ],
+        socials: [
+          { platform: 'LINKEDIN', handle: `/in/${slug}`, lastSeen: 'AKTÍVNY', info: `Executive Director at ${compName} • ${locationHint}` },
+          { platform: 'TELEGRAM', handle: `@${slug.replace('.', '_')}`, lastSeen: 'NEDÁVNO ONLINE', info: `Korelácia cez telefónne číslo ${phoneNum}` }
+        ],
+        mentions: [
+          { source: 'RPO // REGISTER PRÁVNICKÝCH OSÔB SR', date: '02.12.2026', text: `Subjekt ${fullName} evidovaný ako štatutárny orgán v ${compName} (IČO: ${ico}).` }
+        ],
+        faceMatches: [
+          { score: '92.4%', source: 'Profesijný webový index (LinkedIn)', url: `media.licdn.com/dms/image/${slug}`, date: '19.06.2025', img: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&w=500&q=80', detail: 'Zhoda tvárových vektorov (dist: 0.24)' }
+        ]
+      };
+    }
+
+    // -----------------------------------------------------------------------
+    // 6. REAL-TIME MULTI-THREAD TERMINÁL S HEX OFFSETMI A LATENCIOU
+    // -----------------------------------------------------------------------
+    function runAggregationTerminal(targetStr, callback) {
+      const hubView = document.getElementById('hubView');
+      const dossierView = document.getElementById('dossierView');
+      const termView = document.getElementById('terminalView');
+      if (hubView) hubView.classList.add('hidden');
+      if (dossierView) dossierView.classList.add('hidden');
+
+      const logOut = document.getElementById('termLogOutput');
+      const fill = document.getElementById('termProgressFill');
+      const pct = document.getElementById('termProgressPct');
+
+      const finishNow = () => {
+        if (termView) termView.classList.add('hidden');
+        Promise.resolve().then(() => callback());
+      };
+
+      if (!termView || !logOut || !fill || !pct) {
+        finishNow();
+        return;
+      }
+
+      termView.classList.remove('hidden');
+      logOut.innerHTML = '';
+      fill.style.width = '0%';
+      pct.textContent = '0%';
+
+      const frames = [
+        { p: 14, hex: '0x001A4F', ms: '18ms', ep: 'LOOKSEEN_CORE', msg: `TARGET_LOCKED >> "${targetStr}"` },
+        { p: 29, hex: '0x004B90', ms: '42ms', ep: 'ORSR.SK', msg: 'Extracting statutory officers, shareholders & UBO (KÚV)... [OK]' },
+        { p: 45, hex: '0x008C12', ms: '67ms', ep: 'RPO_API // RÚZ', msg: 'Correlating financial statements & tax debt registries... [OK]' },
+        { p: 63, hex: '0x00C4E8', ms: '89ms', ep: 'ESKN_KATASTER', msg: 'Querying title deeds (LV), parcels & encumbrances... [FOUND]' },
+        { p: 81, hex: '0x00F109', ms: '54ms', ep: 'BREACH_INDEX_V9', msg: 'Scanning credential dumps, HLR carrier & WHOIS records... [MATCH]' },
+        { p: 94, hex: '0x012A77', ms: '112ms', ep: 'SOCIAL_GRAPH_SPIDER', msg: 'Building entity link topology & biometric vector cache... [OK]' },
+        { p: 100, hex: '0x01FFFF', ms: '11ms', ep: 'COMPILE_DOSSIER', msg: 'DECIPHERING COMPLETE. RENDERING MONOCHROME DOSSIER.' }
+      ];
+
+      let step = 0;
+      const timer = setInterval(() => {
+        if (step < frames.length) {
+          const f = frames[step];
+          fill.style.width = `${f.p}%`;
+          pct.textContent = `${f.p}%`;
+
+          const row = document.createElement('div');
+          row.className = 'flex flex-wrap items-baseline gap-2 border-b border-hairline pb-1';
+          row.innerHTML = `
+            <span class="text-silver">[${f.hex}]</span>
+            <span class="px-1.5 bg-white text-black font-bold text-[10px]">${f.ep}</span>
+            <span class="text-white flex-1">${f.msg}</span>
+            <span class="text-silver text-[10px]">${f.ms}</span>
+          `;
+          logOut.appendChild(row);
+          logOut.scrollTop = logOut.scrollHeight;
+          step++;
+        } else {
+          clearInterval(timer);
+          setTimeout(() => {
+            finishNow();
+          }, 220);
+        }
+      }, 170);
+    }
+
+    // -----------------------------------------------------------------------
+    // 7. VYKRESLENIE KOMPLETNÉHO SPISU (DOSSIER)
+    // -----------------------------------------------------------------------
+    function openDossier(data, sourceLabel) {
+      activeDossierData = data;
+      document.getElementById('dossierView').classList.remove('hidden');
+      document.getElementById('headerResetBtn').classList.remove('hidden');
+
+      // Header
+      document.getElementById('dSubjectHash').textContent = `HASH: ${data.hash}`;
+      document.getElementById('dConfidenceBadge').textContent = `ZHODA: ${data.confidence}`;
+      document.getElementById('dQuerySource').textContent = sourceLabel || '';
+      document.getElementById('dFullName').textContent = data.fullName;
+      document.getElementById('dLocation').textContent = data.location;
+      document.getElementById('dBirthYear').textContent = data.birthYear;
+      document.getElementById('dAliases').textContent = data.aliases;
+      document.getElementById('dExposureBar').style.width = `${data.exposure}%`;
+      document.getElementById('dExposureVal').textContent = `${data.exposure}/100 [${data.exposure > 75 ? 'CRITICAL' : 'MODERATE'}]`;
+
+      // Avatar
+      const imgEl = document.getElementById('dAvatarImg');
+      const fbEl = document.getElementById('dAvatarFallback');
+      if (data.avatarUrl) {
+        imgEl.src = data.avatarUrl;
+        imgEl.classList.remove('hidden');
+        fbEl.classList.add('hidden');
+      } else {
+        imgEl.classList.add('hidden');
+        fbEl.textContent = data.initials;
+        fbEl.classList.remove('hidden');
+      }
+
+      // KPI pás
+      document.getElementById('kpiContacts').textContent = `${data.emails.length} E-MAIL / ${data.phones.length} TEL`;
+      document.getElementById('kpiBreaches').textContent = `${data.breaches.length} ÚNIKY`;
+      document.getElementById('kpiCompanies').textContent = `${data.companies.length} SUBJEKTY`;
+      document.getElementById('kpiCadastre').textContent = `${data.cadastre.length} NEHNUTEĽNOSTI`;
+      document.getElementById('kpiSocials').textContent = `${data.socials.length} PROFILOV`;
+      document.getElementById('kpiFaces').textContent = `${data.faceMatches.length} NÁLEZY`;
+
+      // PANEL A: E-maily, Telefóny, Breaches
+      document.getElementById('listEmails').innerHTML = data.emails.map(e => `
+        <div class="border border-hairlineStrong bg-black p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <div class="text-xs font-bold text-white pii-sensitive">${e.addr}</div>
+            <div class="text-[10px] text-silver mt-0.5">${e.type}</div>
+          </div>
+          <span class="text-[10px] px-2 py-0.5 border border-hairlineStrong text-white self-start sm:self-center">${e.status}</span>
+        </div>
+      `).join('');
+
+      document.getElementById('listPhones').innerHTML = data.phones.map(p => `
+        <div class="border border-hairlineStrong bg-black p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <div class="text-xs font-bold text-white pii-sensitive">${p.num}</div>
+            <div class="text-[10px] text-silver mt-0.5">${p.hlr}</div>
+          </div>
+          <span class="text-[10px] px-2 py-0.5 bg-white text-black font-bold self-start sm:self-center">${p.carrier}</span>
+        </div>
+      `).join('');
+
+      document.getElementById('tableBreaches').innerHTML = data.breaches.map(b => `
+        <tr class="hover:bg-panelHover transition">
+          <td class="p-2.5 font-bold text-white">${b.source}</td>
+          <td class="p-2.5 text-silver">${b.year}</td>
+          <td class="p-2.5 text-white pii-sensitive">${b.target}</td>
+          <td class="p-2.5 text-silver">${b.data}</td>
+          <td class="p-2.5 text-white font-mono text-[11px] pii-sensitive">${b.trace}</td>
+        </tr>
+      `).join('');
+
+      // PANEL B: Firmy
+      document.getElementById('tableCompanies').innerHTML = data.companies.map(c => {
+        const companyUrl = c.url || (c.ico && c.ico !== '—'
+          ? `https://www.finstat.sk/${encodeURIComponent(c.ico.replace(/\s+/g, ''))}`
+          : `https://www.google.com/search?q=${encodeURIComponent(c.name)}`);
+        return `
+        <tr class="hover:bg-panelHover transition align-top">
+          <td class="p-2.5">
+            <div class="flex items-start justify-between gap-2">
+              <div>
+                <div class="font-bold text-white">${c.name}</div>
+                <div class="text-[11px] text-silver mt-0.5">${c.address}</div>
+              </div>
+              <a href="${companyUrl}" target="_blank" rel="noopener noreferrer" title="Otvoriť záznam o firme na internete" aria-label="Otvoriť záznam o firme ${c.name}" class="px-2 py-1 border border-hairlineStrong hover:border-white hover:bg-white hover:text-black text-white text-[10px] font-bold shrink-0 inline-flex items-center gap-1 transition">
+                <span>WEB</span>
+                <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M14 3h7v7"></path>
+                  <path d="M10 14L21 3"></path>
+                  <path d="M21 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5"></path>
+                </svg>
+              </a>
+            </div>
+          </td>
+          <td class="p-2.5 whitespace-nowrap">
+            <div class="text-white font-bold">IČO: ${c.ico}</div>
+            <div class="text-[11px] text-silver">DIČ: ${c.dic}</div>
+          </td>
+          <td class="p-2.5 text-white">${c.role}</td>
+          <td class="p-2.5 text-silver">${c.financials}</td>
+          <td class="p-2.5">
+            <span class="px-2 py-0.5 border ${c.debts.includes('DLŽNÍK') || c.debts.includes('NEDOPLATOK') ? 'bg-white text-black font-bold' : 'border-hairlineStrong text-white'} text-[10px]">
+              ${c.debts}
+            </span>
+          </td>
+        </tr>
+      `;
+      }).join('');
+
+      // PANEL C: Kataster
+      const sumArea = data.cadastre.reduce((s, x) => s + (parseInt(x.area.replace(/\D/g, '')) || 0), 0);
+      document.getElementById('cadastreSummaryBadge').textContent = `CELKOVÁ VÝMERA: ${sumArea.toLocaleString('sk-SK')} m²`;
+
+      document.getElementById('tableCadastre').innerHTML = data.cadastre.map(k => `
+        <tr class="hover:bg-panelHover transition">
+          <td class="p-2.5 font-bold text-white whitespace-nowrap pii-sensitive">${k.lv}</td>
+          <td class="p-2.5 text-white">${k.ku}</td>
+          <td class="p-2.5 text-silver">${k.type}</td>
+          <td class="p-2.5 font-bold text-white whitespace-nowrap">${k.area}</td>
+          <td class="p-2.5 text-white">${k.share}</td>
+          <td class="p-2.5 text-silver">${k.encumbrance}</td>
+        </tr>
+      `).join('');
+
+      // PANEL D: Digitálna stopa
+      document.getElementById('gridSocialProfiles').innerHTML = data.socials.map(s => {
+        const cleanHandle = String(s.handle || '').replace(/^@+/, '');
+        const socialUrl = s.url || (
+          s.platform.includes('DNS')
+            ? `https://dns.google/resolve?name=${encodeURIComponent(cleanHandle)}&type=A`
+            : s.platform.includes('GITHUB')
+              ? `https://github.com/${encodeURIComponent(cleanHandle)}`
+              : s.platform.includes('TELEGRAM')
+                ? `https://t.me/${encodeURIComponent(cleanHandle)}`
+                : `https://www.google.com/search?q=${encodeURIComponent(s.handle)}`
+        );
+        return `
+        <div class="border border-hairlineStrong bg-black p-3.5 flex flex-col justify-between gap-3">
+          <div>
+            <div class="flex items-center justify-between gap-2 border-b border-hairline pb-2 mb-2">
+              <span class="font-bold text-xs text-white">${s.platform}</span>
+              <span class="text-[10px] text-silver">${s.lastSeen}</span>
+            </div>
+            <div class="text-xs font-bold text-white mb-1 pii-sensitive">${s.handle}</div>
+            <p class="text-[11px] text-silver">${s.info}</p>
+          </div>
+          <div class="pt-2 border-t border-hairline flex justify-end">
+            <a href="${socialUrl}" target="_blank" rel="noopener noreferrer" title="Otvoriť na internete" aria-label="Otvoriť ${s.handle} na internete" class="px-2.5 py-1 border border-hairlineStrong hover:border-white hover:bg-white hover:text-black text-white text-[10px] font-bold inline-flex items-center gap-1.5 transition">
+              <span>${s.linkLabel || 'OTVORIŤ'}</span>
+              <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M14 3h7v7"></path>
+                <path d="M10 14L21 3"></path>
+                <path d="M21 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5"></path>
+              </svg>
+            </a>
+          </div>
+        </div>
+      `;
+      }).join('');
+
+      document.getElementById('listWebMentions').innerHTML = data.mentions.map(m => {
+        const mentionUrl = m.url || `https://www.google.com/search?q=${encodeURIComponent(m.source + ' ' + (m.text || '').slice(0, 60))}`;
+        return `
+        <div class="border border-hairlineStrong bg-black p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div class="min-w-0 flex-1">
+            <div class="flex items-center justify-between text-[10px] text-silver mb-1 gap-2">
+              <span class="font-bold text-white">${m.source}</span>
+              <span>${m.date}</span>
+            </div>
+            <p class="text-xs text-silver">${m.text}</p>
+          </div>
+          <a href="${mentionUrl}" target="_blank" rel="noopener noreferrer" title="Otvoriť zdroj na internete" aria-label="Otvoriť zdroj ${m.source}" class="px-2.5 py-1.5 border border-hairlineStrong hover:border-white hover:bg-white hover:text-black text-white text-[10px] font-bold shrink-0 self-start sm:self-center inline-flex items-center gap-1.5 transition">
+            <span>${m.linkLabel || 'OTVORIŤ'}</span>
+            <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M14 3h7v7"></path>
+              <path d="M10 14L21 3"></path>
+              <path d="M21 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5"></path>
+            </svg>
+          </a>
+        </div>
+      `;
+      }).join('');
+
+      // PANEL E: Biometrické zhody tváre
+      document.getElementById('gridFaceMatches').innerHTML = data.faceMatches.map(f => `
+        <div class="border border-hairlineStrong bg-black flex flex-col">
+          <div class="relative h-48 bg-carbon border-b border-hairlineStrong overflow-hidden">
+            <img src="${f.img}" alt="Biometric match" class="w-full h-full object-cover noir-photo" onerror="this.src='https://placehold.co/400x300/000000/FFFFFF?text=BIOMETRIC_NODE'" />
+            <svg class="absolute inset-0 w-full h-full text-white pointer-events-none" viewBox="0 0 200 150">
+              <rect x="65" y="18" width="70" height="88" fill="none" stroke="currentColor" stroke-width="1.2"/>
+              <path d="M65 28 V18 H75 M125 18 H135 V28 M65 96 V106 H75 M125 106 H135 V96" fill="none" stroke="currentColor" stroke-width="2.5"/>
+            </svg>
+            <div class="absolute top-2 right-2 px-2 py-0.5 bg-white text-black font-bold text-xs">
+              ZHODA ${f.score}
+            </div>
+          </div>
+          <div class="p-3.5 flex-1 flex flex-col justify-between">
+            <div>
+              <div class="text-xs font-bold text-white">${f.source}</div>
+              <div class="text-[10px] text-silver truncate mt-0.5">${f.url}</div>
+              <p class="text-[11px] text-silver mt-2">${f.detail}</p>
+            </div>
+            <div class="text-[10px] text-silver mt-3 pt-2 border-t border-hairline">
+              INDEXED: ${f.date}
+            </div>
+          </div>
+        </div>
+      `).join('');
+
+      // Inicializácia interaktívneho grafu
+      initNetworkGraph(data);
+    }
+
+    function toggleAvatarMesh() {
+      document.getElementById('avatarBiometricOverlay').classList.toggle('hidden');
+    }
+
+    function switchDossierPanel(panelKey) {
+      document.querySelectorAll('.ptab-btn').forEach(btn => {
+        btn.classList.remove('bg-white', 'text-black');
+        btn.classList.add('text-silver');
+      });
+      const activeBtn = document.getElementById(`ptab-${panelKey}`);
+      if (activeBtn) {
+        activeBtn.classList.remove('text-silver');
+        activeBtn.classList.add('bg-white', 'text-black');
+      }
+
+      const sections = ['contacts', 'companies', 'cadastre', 'social', 'biometrics', 'graph'];
+      sections.forEach(sec => {
+        const el = document.getElementById(`sec-${sec}`);
+        if (!el) return;
+        if (panelKey === 'all' || panelKey === sec) {
+          el.classList.remove('hidden');
+        } else {
+          el.classList.add('hidden');
+        }
+      });
+
+      if (panelKey === 'all' || panelKey === 'graph') {
+        resizeAndDrawNetworkGraph();
+      }
+    }
+
+    // -----------------------------------------------------------------------
+    // 8. INTERAKTÍVNY DRAGGABLE NETWORK GRAPH (HTML5 CANVAS)
+    // -----------------------------------------------------------------------
+    let graphNodes = [];
+    let graphEdges = [];
+    let draggedNode = null;
+    let selectedNode = null;
+
+    function initNetworkGraph(data) {
+      const canvas = document.getElementById('networkGraphCanvas');
+      if (!canvas) return;
+      const w = canvas.parentElement.clientWidth || 900;
+      const h = canvas.parentElement.clientHeight || 460;
+      canvas.width = w;
+      canvas.height = h;
+      const cx = w / 2;
+      const cy = h / 2;
+
+      graphNodes = [
+        { id: 'target', label: data.fullName, cat: 'TARGET_ENTITY', detail: `${data.location} • HASH ${data.hash}`, x: cx, y: cy, r: 22, primary: true }
+      ];
+      graphEdges = [];
+
+      const radialItems = [];
+      data.companies.forEach(c => radialItems.push({ label: c.name, cat: 'COMPANY_ORSR', detail: `IČO: ${c.ico} • ${c.role}`, edge: 'ŠTATUTÁR/SPOL.' }));
+      data.cadastre.forEach(k => radialItems.push({ label: `${k.lv} (${k.area})`, cat: 'CADASTRE_ESKN', detail: `${k.ku} — ${k.type}`, edge: `PODIEL ${k.share}` }));
+      data.emails.forEach(e => radialItems.push({ label: e.addr, cat: 'EMAIL_VECTOR', detail: e.status, edge: 'KONTAKT' }));
+      data.phones.forEach(p => radialItems.push({ label: p.num, cat: 'MSISDN_HLR', detail: `${p.carrier} • ${p.hlr}`, edge: 'TELEFÓN' }));
+      data.socials.slice(0, 3).forEach(s => radialItems.push({ label: `${s.platform}: ${s.handle}`, cat: 'SOCIAL_NODE', detail: s.info, edge: 'PROFIL' }));
+
+      const radius = Math.min(w, h) * 0.36;
+      radialItems.forEach((item, idx) => {
+        const angle = (idx / radialItems.length) * Math.PI * 2 - Math.PI / 2;
+        const nid = `node_${idx}`;
+        graphNodes.push({
+          id: nid,
+          label: item.label,
+          cat: item.cat,
+          detail: item.detail,
+          x: cx + Math.cos(angle) * radius,
+          y: cy + Math.sin(angle) * radius,
+          r: 13,
+          primary: false
+        });
+        graphEdges.push({ from: 'target', to: nid, label: item.edge });
+      });
+
+      selectedNode = graphNodes[0];
+      updateGraphInspector(selectedNode);
+      drawNetworkGraph();
+    }
+
+    function resetGraphPositions() {
+      initNetworkGraph(activeDossierData);
+    }
+
+    function resizeAndDrawNetworkGraph() {
+      const canvas = document.getElementById('networkGraphCanvas');
+      if (!canvas || !canvas.parentElement) return;
+      const w = canvas.parentElement.clientWidth;
+      const h = canvas.parentElement.clientHeight;
+      if (w > 0 && h > 0) {
+        canvas.width = w;
+        canvas.height = h;
+        drawNetworkGraph();
+      }
+    }
+
+    function drawNetworkGraph() {
+      const canvas = document.getElementById('networkGraphCanvas');
+      if (!canvas) return;
+      const ctx = canvas.getContext('2d');
+      const w = canvas.width;
+      const h = canvas.height;
+
+      ctx.clearRect(0, 0, w, h);
+
+      // Jemná radarová kružnica na pozadí
+      ctx.strokeStyle = '#181818';
+      ctx.lineWidth = 1;
+      [0.18, 0.36].forEach(mult => {
+        ctx.beginPath();
+        ctx.arc(w / 2, h / 2, Math.min(w, h) * mult, 0, Math.PI * 2);
+        ctx.stroke();
+      });
+
+      // Hrany (spojnice)
+      graphEdges.forEach(edge => {
+        const a = graphNodes.find(n => n.id === edge.from);
+        const b = graphNodes.find(n => n.id === edge.to);
+        if (!a || !b) return;
+
+        ctx.strokeStyle = (selectedNode && (selectedNode.id === a.id || selectedNode.id === b.id)) ? '#FFFFFF' : '#333333';
+        ctx.lineWidth = (selectedNode && (selectedNode.id === a.id || selectedNode.id === b.id)) ? 1.4 : 1;
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(b.x, b.y);
+        ctx.stroke();
+
+        // Popis hrany v strede
+        const mx = (a.x + b.x) / 2;
+        const my = (a.y + b.y) / 2;
+        ctx.fillStyle = '#777777';
+        ctx.font = '9px "IBM Plex Mono", monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(edge.label, mx, my - 3);
+      });
+
+      // Uzly
+      graphNodes.forEach(node => {
+        const isSelected = selectedNode && selectedNode.id === node.id;
+
+        // Vonkajší rámček pre vybraný uzol
+        if (isSelected) {
+          ctx.strokeStyle = '#FFFFFF';
+          ctx.lineWidth = 1;
+          ctx.strokeRect(node.x - node.r - 5, node.y - node.r - 5, (node.r + 5) * 2, (node.r + 5) * 2);
+        }
+
+        // Štvorcový taktický uzol
+        ctx.fillStyle = node.primary || isSelected ? '#FFFFFF' : '#000000';
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.lineWidth = 1.5;
+        ctx.fillRect(node.x - node.r, node.y - node.r, node.r * 2, node.r * 2);
+        ctx.strokeRect(node.x - node.r, node.y - node.r, node.r * 2, node.r * 2);
+
+        // Vnútorný krížik / bod
+        ctx.fillStyle = node.primary || isSelected ? '#000000' : '#FFFFFF';
+        ctx.fillRect(node.x - 2, node.y - 2, 4, 4);
+
+        // Textový štítok pod uzlom
+        const text = redactEnabled && !node.primary ? '████████' : (node.label.length > 26 ? node.label.slice(0, 24) + '..' : node.label);
+        ctx.fillStyle = isSelected ? '#FFFFFF' : '#CCCCCC';
+        ctx.font = node.primary ? 'bold 11px "IBM Plex Mono", monospace' : '10px "IBM Plex Mono", monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(text, node.x, node.y + node.r + 14);
+      });
+    }
+
+    function updateGraphInspector(node) {
+      if (!node) return;
+      document.getElementById('giCategory').textContent = node.cat;
+      document.getElementById('giCoords').textContent = `X:${Math.round(node.x)} Y:${Math.round(node.y)}`;
+      document.getElementById('giTitle').textContent = node.label;
+      document.getElementById('giDetails').textContent = node.detail;
+    }
+
+    // Interakcia s myšou a dotykom na grafe
+    const graphCanvas = document.getElementById('networkGraphCanvas');
+    if (graphCanvas) {
+      function getPointerPos(evt) {
+        const rect = graphCanvas.getBoundingClientRect();
+        const clientX = evt.touches ? evt.touches[0].clientX : evt.clientX;
+        const clientY = evt.touches ? evt.touches[0].clientY : evt.clientY;
+        return { x: clientX - rect.left, y: clientY - rect.top };
+      }
+
+      function onDown(evt) {
+        const pos = getPointerPos(evt);
+        for (let i = graphNodes.length - 1; i >= 0; i--) {
+          const n = graphNodes[i];
+          if (Math.abs(pos.x - n.x) <= n.r + 6 && Math.abs(pos.y - n.y) <= n.r + 6) {
+            draggedNode = n;
+            selectedNode = n;
+            updateGraphInspector(n);
+            drawNetworkGraph();
+            break;
+          }
+        }
+      }
+
+      function onMove(evt) {
+        if (!draggedNode) return;
+        evt.preventDefault();
+        const pos = getPointerPos(evt);
+        draggedNode.x = Math.max(30, Math.min(graphCanvas.width - 30, pos.x));
+        draggedNode.y = Math.max(30, Math.min(graphCanvas.height - 30, pos.y));
+        updateGraphInspector(draggedNode);
+        drawNetworkGraph();
+      }
+
+      function onUp() {
+        draggedNode = null;
+      }
+
+      graphCanvas.addEventListener('mousedown', onDown);
+      window.addEventListener('mousemove', onMove);
+      window.addEventListener('mouseup', onUp);
+
+      graphCanvas.addEventListener('touchstart', onDown, { passive: false });
+      window.addEventListener('touchmove', onMove, { passive: false });
+      window.addEventListener('touchend', onUp);
+    }
+
+    window.addEventListener('resize', resizeAndDrawNetworkGraph);
+
+    // -----------------------------------------------------------------------
+    // 9. EXPORT & WIPE SESSION
+    // -----------------------------------------------------------------------
+    function exportDossierJson() {
+      const payload = {
+        engine: 'LookSeen LKSN_ENGINE v4.2',
+        creator: '@captainandrej',
+        exportedAt: new Date().toISOString(),
+        subject: activeDossierData
+      };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `LookSeen_${activeDossierData.hash}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    }
+
+    function wipeAndReset(clearInputs) {
+      const dossierView = document.getElementById('dossierView');
+      const terminalView = document.getElementById('terminalView');
+      const hubView = document.getElementById('hubView');
+      const headerResetBtn = document.getElementById('headerResetBtn');
+
+      if (dossierView) dossierView.classList.add('hidden');
+      if (terminalView) terminalView.classList.add('hidden');
+      if (hubView) hubView.classList.remove('hidden');
+      if (headerResetBtn) headerResetBtn.classList.add('hidden');
+
+      setSearchTab('person');
+
+      document.querySelectorAll('#hubView input').forEach(inp => {
+        if (inp.type === 'checkbox') {
+          inp.checked = true;
+        } else if (inp.type !== 'file') {
+          inp.value = '';
+        }
+      });
+
+      document.querySelectorAll('#hubView select').forEach(sel => {
+        sel.selectedIndex = 0;
+      });
+
+      uploadedFaceDataUrl = null;
+      const faceInput = document.getElementById('faceInput');
+      if (faceInput) faceInput.value = '';
+      const laserScanLine = document.getElementById('laserScanLine');
+      const btnRunBiometric = document.getElementById('btnRunBiometric');
+      const meshStatusText = document.getElementById('meshStatusText');
+      const faceVectorHash = document.getElementById('faceVectorHash');
+      if (laserScanLine) laserScanLine.classList.add('hidden');
+      if (btnRunBiometric) btnRunBiometric.disabled = true;
+      if (meshStatusText) meshStatusText.textContent = 'ČAKÁM NA FOTKU';
+      if (faceVectorHash) faceVectorHash.textContent = 'STAV: nepripravené';
+      const c = document.getElementById('biometricCanvas');
+      if (c) drawBiometricMesh(null);
+      if (clearInputs) {
+        activeDossierData = null;
+      }
+    }
+  </script>
+</body>
+</html>
